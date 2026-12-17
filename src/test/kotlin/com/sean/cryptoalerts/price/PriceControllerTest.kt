@@ -1,4 +1,4 @@
-package com.sean.cryptoalerts.price
+﻿package com.sean.cryptoalerts.price
 
 import com.sean.cryptoalerts.alert.AlertNotifier
 import com.sean.cryptoalerts.alert.AlertService
@@ -27,7 +27,7 @@ class PriceControllerTest {
 
     @Test
     fun `GET returns the cached price of each watched coin`() {
-        alerts.create("bitcoin", Direction.ABOVE, BigDecimal("100000"))
+        alerts.create("user-1", "bitcoin", Direction.ABOVE, BigDecimal("100000"))
         cache.put(mapOf("bitcoin" to BigDecimal("100500.25"), "ethereum" to BigDecimal("2000")))
 
         mvc.perform(get("/api/prices"))

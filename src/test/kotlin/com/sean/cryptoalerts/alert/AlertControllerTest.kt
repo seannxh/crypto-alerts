@@ -1,4 +1,4 @@
-package com.sean.cryptoalerts.alert
+﻿package com.sean.cryptoalerts.alert
 
 import com.jayway.jsonpath.JsonPath
 import com.sean.cryptoalerts.idempotency.FakeIdempotencyStore
@@ -13,10 +13,13 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import java.security.Principal
 import java.time.Clock
 import kotlin.test.assertEquals
 
 class AlertControllerTest {
+
+    private val user = Principal { "user-1" }
 
     private val service = AlertService(InMemoryAlertRepository(), AlertNotifier { }, Clock.systemUTC())
     private val creation = AlertCreationService(
@@ -31,6 +34,7 @@ class AlertControllerTest {
             post("/api/alerts")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body)
+                .principal(user)
                 .apply { if (idempotencyKey != null) header("Idempotency-Key", idempotencyKey) },
         )
 
@@ -75,7 +79,7 @@ class AlertControllerTest {
             .andReturn().response.contentAsString
 
         assertEquals(JsonPath.read<String>(first, "$.id"), JsonPath.read<String>(retry, "$.id"))
-        mvc.perform(get("/api/alerts")).andExpect(jsonPath("$.length()").value(1))
+        mvc.perform(get("/api/alerts").principal(user)).andExpect(jsonPath("$.length()").value(1))
     }
 
     @Test
@@ -89,7 +93,7 @@ class AlertControllerTest {
         createAlert("""{"coin":"bitcoin","direction":"ABOVE","targetPrice":100000}""")
         createAlert("""{"coin":"ethereum","direction":"BELOW","targetPrice":2000}""")
 
-        mvc.perform(get("/api/alerts"))
+        mvc.perform(get("/api/alerts").principal(user))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.length()").value(2))
             .andExpect(jsonPath("$[0].coin").value("bitcoin"))
@@ -98,14 +102,14 @@ class AlertControllerTest {
 
     @Test
     fun `DELETE removes an alert and returns 204`() {
-        val rule = service.create("bitcoin", Direction.ABOVE, java.math.BigDecimal("100000"))
+        val rule = service.create("user-1", "bitcoin", Direction.ABOVE, java.math.BigDecimal("100000"))
 
-        mvc.perform(delete("/api/alerts/${rule.id}")).andExpect(status().isNoContent)
-        mvc.perform(get("/api/alerts")).andExpect(jsonPath("$.length()").value(0))
+        mvc.perform(delete("/api/alerts/${rule.id}").principal(user)).andExpect(status().isNoContent)
+        mvc.perform(get("/api/alerts").principal(user)).andExpect(jsonPath("$.length()").value(0))
     }
 
     @Test
     fun `DELETE returns 404 for an unknown alert`() {
-        mvc.perform(delete("/api/alerts/does-not-exist")).andExpect(status().isNotFound)
+        mvc.perform(delete("/api/alerts/does-not-exist").principal(user)).andExpect(status().isNotFound)
     }
 }

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.math.BigDecimal
+import java.security.Principal
 
 /**
  * The fields are nullable so a missing field is reported by validation
@@ -33,6 +34,10 @@ data class CreateAlertRequest(
     val targetPrice: BigDecimal?,
 )
 
+/**
+ * Every endpoint needs a logged-in user. The Principal is that user: its name is the
+ * user id taken from the token, so a user can only ever reach their own alerts.
+ */
 @RestController
 @RequestMapping("/api/alerts")
 class AlertController(
@@ -46,11 +51,14 @@ class AlertController(
      */
     @PostMapping
     fun create(
+        user: Principal,
         @RequestHeader("Idempotency-Key", required = false) idempotencyKey: String?,
         @Valid @RequestBody request: CreateAlertRequest,
     ): ResponseEntity<AlertRule> {
         // Validation has already rejected nulls, so the !! calls are safe.
-        val result = creation.create(idempotencyKey, request.coin!!, request.direction!!, request.targetPrice!!)
+        val result = creation.create(
+            user.name, idempotencyKey, request.coin!!, request.direction!!, request.targetPrice!!,
+        )
 
         val response = ResponseEntity.status(HttpStatus.CREATED)
         if (result.replayed) response.header("Idempotent-Replayed", "true")
@@ -58,11 +66,12 @@ class AlertController(
     }
 
     @GetMapping
-    fun list(): List<AlertRule> = service.list()
+    fun list(user: Principal): List<AlertRule> = service.list(user.name)
 
     @DeleteMapping("/{id}")
-    fun delete(@PathVariable id: String): ResponseEntity<Void> =
-        if (service.delete(id)) {
+    fun delete(user: Principal, @PathVariable id: String): ResponseEntity<Void> =
+        // Someone else's alert gets the same 404 as one that doesn't exist.
+        if (service.delete(user.name, id)) {
             ResponseEntity.noContent().build()
         } else {
             ResponseEntity.notFound().build()

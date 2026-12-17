@@ -15,6 +15,7 @@ enum class AlertStatus { ACTIVE, TRIGGERED }
  */
 data class AlertRule(
     val id: String,
+    val userId: String,
     val coin: String,
     val direction: Direction,
     val targetPrice: BigDecimal,

@@ -1,7 +1,9 @@
 package com.sean.cryptoalerts.alert
 
 import org.slf4j.LoggerFactory
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.web.server.ResponseStatusException
 import java.math.BigDecimal
 import java.time.Clock
 import java.util.UUID
@@ -15,9 +17,19 @@ class AlertService(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    fun create(coin: String, direction: Direction, targetPrice: BigDecimal): AlertRule {
+    fun create(userId: String, coin: String, direction: Direction, targetPrice: BigDecimal): AlertRule {
+        // Every active alert adds a coin to the price request. Without a cap, one account could
+        // make up thousands of coins and break price checks for everyone.
+        if (repository.findByUserId(userId).count { it.status == AlertStatus.ACTIVE } >= MAX_ACTIVE_ALERTS_PER_USER) {
+            throw ResponseStatusException(
+                HttpStatus.UNPROCESSABLE_CONTENT,
+                "You can have at most $MAX_ACTIVE_ALERTS_PER_USER active alerts. Delete one first.",
+            )
+        }
+
         val rule = AlertRule(
             id = UUID.randomUUID().toString(),
+            userId = userId,
             coin = coin.trim().lowercase(),
             direction = direction,
             targetPrice = targetPrice,
@@ -27,10 +39,13 @@ class AlertService(
         return repository.save(rule)
     }
 
-    fun list(): List<AlertRule> = repository.findAll()
+    fun list(userId: String): List<AlertRule> = repository.findByUserId(userId)
 
-    /** Returns true if a rule was deleted, false if there was no rule with that id. */
-    fun delete(id: String): Boolean = repository.deleteById(id)
+    /**
+     * Returns true if the user's rule was deleted. It returns false both when there is no such
+     * rule and when it belongs to someone else, so nobody can find out which ids exist.
+     */
+    fun delete(userId: String, id: String): Boolean = repository.deleteByIdAndUserId(id, userId)
 
     /** The coins we still need prices for. Fired rules don't need watching. */
     fun activeCoins(): Set<String> = repository.findActive().map { it.coin }.toSet()
@@ -64,5 +79,9 @@ class AlertService(
         } catch (e: Exception) {
             log.warn("Could not notify about alert {}: {}", rule.id, e.message)
         }
+    }
+
+    companion object {
+        const val MAX_ACTIVE_ALERTS_PER_USER = 25
     }
 }

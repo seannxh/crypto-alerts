@@ -1,4 +1,4 @@
-package com.sean.cryptoalerts.alert
+﻿package com.sean.cryptoalerts.alert
 
 import com.sean.cryptoalerts.idempotency.FakeIdempotencyStore
 import com.sean.cryptoalerts.idempotency.IdempotencyRecord
@@ -15,6 +15,8 @@ import kotlin.test.assertTrue
 
 class AlertCreationServiceTest {
 
+    private val user = "user-1"
+
     private val store = FakeIdempotencyStore()
     private val alerts = AlertService(InMemoryAlertRepository(), AlertNotifier { }, Clock.systemUTC())
     private val creation = AlertCreationService(alerts, store, JsonMapper.builder().findAndAddModules().build())
@@ -23,66 +25,79 @@ class AlertCreationServiceTest {
 
     @Test
     fun `without a key every request creates a new alert`() {
-        creation.create(null, "bitcoin", Direction.ABOVE, hundredK)
-        creation.create(null, "bitcoin", Direction.ABOVE, hundredK)
+        creation.create(user, null, "bitcoin", Direction.ABOVE, hundredK)
+        creation.create(user, null, "bitcoin", Direction.ABOVE, hundredK)
 
-        assertEquals(2, alerts.list().size)
+        assertEquals(2, alerts.list(user).size)
         assertTrue(store.keys.isEmpty())
     }
 
     @Test
     fun `the first request with a key creates the alert and saves the answer`() {
-        val result = creation.create("key-1", "bitcoin", Direction.ABOVE, hundredK)
+        val result = creation.create(user, "key-1", "bitcoin", Direction.ABOVE, hundredK)
 
         assertFalse(result.replayed)
-        assertEquals(setOf("key-1"), store.keys)
-        assertEquals(1, alerts.list().size)
+        assertEquals(setOf("user-1:key-1"), store.keys)
+        assertEquals(1, alerts.list(user).size)
     }
 
     @Test
     fun `a retry with the same key returns the same alert and creates no second one`() {
-        val first = creation.create("key-1", "bitcoin", Direction.ABOVE, hundredK)
+        val first = creation.create(user, "key-1", "bitcoin", Direction.ABOVE, hundredK)
 
-        val retry = creation.create("key-1", "bitcoin", Direction.ABOVE, hundredK)
+        val retry = creation.create(user, "key-1", "bitcoin", Direction.ABOVE, hundredK)
 
         assertTrue(retry.replayed)
         assertEquals(first.rule, retry.rule)
-        assertEquals(1, alerts.list().size)
+        assertEquals(1, alerts.list(user).size)
     }
 
     @Test
     fun `tidying means the same request written differently is still a retry`() {
-        creation.create("key-1", "bitcoin", Direction.ABOVE, BigDecimal("100000"))
+        creation.create(user, "key-1", "bitcoin", Direction.ABOVE, BigDecimal("100000"))
 
-        val retry = creation.create("key-1", " Bitcoin ", Direction.ABOVE, BigDecimal("100000.00"))
+        val retry = creation.create(user, "key-1", " Bitcoin ", Direction.ABOVE, BigDecimal("100000.00"))
 
         assertTrue(retry.replayed)
-        assertEquals(1, alerts.list().size)
+        assertEquals(1, alerts.list(user).size)
+    }
+
+    @Test
+    fun `two users can use the same key without seeing each other's results`() {
+        val alice = creation.create("alice", "shared-key", "bitcoin", Direction.ABOVE, hundredK)
+
+        val bob = creation.create("bob", "shared-key", "bitcoin", Direction.ABOVE, hundredK)
+
+        assertFalse(bob.replayed)
+        assertTrue(alice.rule.id != bob.rule.id)
+        assertEquals("bob", bob.rule.userId)
+        assertEquals(1, alerts.list("alice").size)
+        assertEquals(1, alerts.list("bob").size)
     }
 
     @Test
     fun `the same key with a different request is refused`() {
-        creation.create("key-1", "bitcoin", Direction.ABOVE, hundredK)
+        creation.create(user, "key-1", "bitcoin", Direction.ABOVE, hundredK)
 
         val error = assertFailsWith<ResponseStatusException> {
-            creation.create("key-1", "bitcoin", Direction.ABOVE, BigDecimal("200000"))
+            creation.create(user, "key-1", "bitcoin", Direction.ABOVE, BigDecimal("200000"))
         }
 
         assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, error.statusCode)
-        assertEquals(1, alerts.list().size)
+        assertEquals(1, alerts.list(user).size)
     }
 
     @Test
     fun `a key whose first request is still running is refused with a conflict`() {
         val fingerprint = AlertCreationService.fingerprintOf("bitcoin", Direction.ABOVE, hundredK)
-        store.claim("key-1", fingerprint)
+        store.claim("user-1:key-1", fingerprint)
 
         val error = assertFailsWith<ResponseStatusException> {
-            creation.create("key-1", "bitcoin", Direction.ABOVE, hundredK)
+            creation.create(user, "key-1", "bitcoin", Direction.ABOVE, hundredK)
         }
 
         assertEquals(HttpStatus.CONFLICT, error.statusCode)
-        assertTrue(alerts.list().isEmpty())
+        assertTrue(alerts.list(user).isEmpty())
     }
 
     @Test
@@ -90,11 +105,11 @@ class AlertCreationServiceTest {
         store.down = true
 
         val error = assertFailsWith<ResponseStatusException> {
-            creation.create("key-1", "bitcoin", Direction.ABOVE, hundredK)
+            creation.create(user, "key-1", "bitcoin", Direction.ABOVE, hundredK)
         }
 
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.statusCode)
-        assertTrue(alerts.list().isEmpty())
+        assertTrue(alerts.list(user).isEmpty())
     }
 
     @Test
@@ -108,7 +123,7 @@ class AlertCreationServiceTest {
             JsonMapper.builder().findAndAddModules().build(),
         )
 
-        assertFailsWith<IllegalStateException> { broken.create("key-1", "bitcoin", Direction.ABOVE, hundredK) }
+        assertFailsWith<IllegalStateException> { broken.create(user, "key-1", "bitcoin", Direction.ABOVE, hundredK) }
 
         assertTrue(store.keys.isEmpty())
     }
@@ -117,7 +132,7 @@ class AlertCreationServiceTest {
     fun `a badly shaped key is refused`() {
         for (key in listOf("", "has space", "x".repeat(101))) {
             val error = assertFailsWith<ResponseStatusException> {
-                creation.create(key, "bitcoin", Direction.ABOVE, hundredK)
+                creation.create(user, key, "bitcoin", Direction.ABOVE, hundredK)
             }
             assertEquals(HttpStatus.BAD_REQUEST, error.statusCode)
         }
@@ -125,9 +140,9 @@ class AlertCreationServiceTest {
 
     @Test
     fun `the saved record keeps the fingerprint of the request`() {
-        creation.create("key-1", "bitcoin", Direction.ABOVE, hundredK)
+        creation.create(user, "key-1", "bitcoin", Direction.ABOVE, hundredK)
 
-        val record: IdempotencyRecord? = store.claim("key-1", "anything")
+        val record: IdempotencyRecord? = store.claim("user-1:key-1", "anything")
 
         assertEquals(AlertCreationService.fingerprintOf("bitcoin", Direction.ABOVE, hundredK), record?.fingerprint)
     }
