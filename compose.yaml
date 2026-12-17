@@ -1,0 +1,24 @@
+# Runs the app together with Redis:  docker compose up --build
+services:
+  redis:
+    image: redis:7-alpine
+    # Bound to this machine only, so Redis is not reachable from the network.
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      # Inside Compose, Redis is reached by its service name, not localhost.
+      SPRING_DATA_REDIS_HOST: redis
+      ALERTS_POLLING_INTERVAL_MS: ${POLL_MS:-60000}
+    depends_on:
+      redis:
+        condition: service_healthy
