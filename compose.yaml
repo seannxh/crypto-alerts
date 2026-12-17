@@ -19,6 +19,8 @@ services:
       # Inside Compose, Redis is reached by its service name, not localhost.
       SPRING_DATA_REDIS_HOST: redis
       ALERTS_POLLING_INTERVAL_MS: ${POLL_MS:-60000}
+      # Set JWT_SECRET (32+ characters) in your shell or a .env file. Without it, a random one is used.
+      JWT_SECRET: ${JWT_SECRET:-}
     depends_on:
       redis:
         condition: service_healthy
