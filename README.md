@@ -25,6 +25,7 @@ each one adds one idea.
 - [x] Docker and CI
 - [ ] Redis price cache
 - [ ] Rate limiting
+- [ ] PostgreSQL storage, so several copies of the app share the same alerts
 - [ ] Load balancing with Nginx
 - [ ] Kubernetes manifests
 - [ ] Live dashboard
