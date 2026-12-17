@@ -36,7 +36,7 @@ class PriceWatcher(
                 log.warn("No price found for {}. Check the coin id spelling.", missing)
             }
 
-            priceCache.update(prices)
+            priceCache.put(prices)
             alertService.evaluate(prices)
         } catch (e: Exception) {
             // A failed fetch must not kill the schedule. We just try again next time.

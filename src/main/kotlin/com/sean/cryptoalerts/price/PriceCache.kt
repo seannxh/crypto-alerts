@@ -1,20 +1,14 @@
 package com.sean.cryptoalerts.price
 
-import org.springframework.stereotype.Component
 import java.math.BigDecimal
 
-/** Remembers the most recent price of each coin, so other code can read it without calling the API. */
-@Component
-class PriceCache {
+/**
+ * A short-lived memory of recent prices, shared by every copy of the app.
+ * Prices expire on their own, so nothing here is ever very old.
+ */
+interface PriceCache {
+    /** Returns the cached price of each coin. Coins that are missing or expired are left out. */
+    fun get(coins: Set<String>): Map<String, BigDecimal>
 
-    // Replaced as a whole, never edited in place, so readers always see a complete map.
-    @Volatile
-    private var prices: Map<String, BigDecimal> = emptyMap()
-
-    @Synchronized
-    fun update(latest: Map<String, BigDecimal>) {
-        prices = prices + latest
-    }
-
-    fun all(): Map<String, BigDecimal> = prices
+    fun put(prices: Map<String, BigDecimal>)
 }
