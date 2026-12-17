@@ -25,6 +25,7 @@ each one adds one idea.
 - [x] Docker and CI
 - [x] Redis price cache
 - [x] Idempotency keys, so a retried request can't create a duplicate alert
+- [x] Login and per-user alerts, using signed tokens
 - [ ] Rate limiting
 - [ ] PostgreSQL storage, so several copies of the app share the same alerts
 - [ ] Load balancing with Nginx
@@ -63,6 +64,39 @@ it from CoinGecko and saves it, and any other copy reads it from Redis until it 
 Redis is only an optimisation. If it is down, the app logs a warning and asks CoinGecko
 directly, and the health check stays `UP`.
 
+## Login and accounts
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /api/auth/register` | Creates an account from an email and a password (8 to 64 characters). |
+| `POST /api/auth/login` | Checks the password and returns a signed token, valid for 60 minutes. |
+| everything under `/api/alerts` and `/api/prices` | Needs the header `Authorization: Bearer <token>`. |
+
+How it works:
+
+- Passwords are stored only as BCrypt hashes. A wrong password and an unknown email get the
+  same `401` answer, and the same amount of work, so neither the message nor the timing says
+  which emails have accounts.
+- The token is a JWT signed with `JWT_SECRET` (HS256). The app checks its signature, expiry
+  and issuer on every request without looking anything up, so there are no sessions to store.
+  The cost is that a token can't be taken back before it expires.
+- Every alert belongs to the user who made it. Another user's alert looks exactly like one that
+  doesn't exist, so asking for it gets a `404`.
+- Each user can have at most 25 active alerts, because every one adds a coin to the price request.
+
+Set `JWT_SECRET` to at least 32 characters for anything beyond local use:
+
+```
+JWT_SECRET=$(openssl rand -hex 32) docker compose up --build
+```
+
+If it is missing, the app makes a random secret for that run. Everyone is then logged out
+when it restarts, and a second copy of the app would reject the first copy's tokens.
+
+Known limits, planned for later PRs: no rate limiting on login yet, no refresh tokens or
+logout, no email verification, accounts live in memory until the PostgreSQL PR, and
+registering reveals whether an email is already taken.
+
 ## Safe retries with Idempotency-Key
 
 A phone on a bad connection sends "create alert", never hears back, and sends it again.
@@ -71,9 +105,12 @@ key, and `POST /api/alerts` works the same way:
 
 ```
 curl -X POST localhost:8080/api/alerts \
-  -H "Content-Type: application/json" -H "Idempotency-Key: 7c9e-new-alert-1" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer <accessToken>" \
+  -H "Idempotency-Key: 7c9e-new-alert-1" \
   -d '{"coin":"bitcoin","direction":"ABOVE","targetPrice":100000}'
 ```
+
+Keys belong to one user, so two users can pick the same key without affecting each other.
 
 | Request | Result |
 | --- | --- |
@@ -99,16 +136,26 @@ Every pull request and every push to `main` runs the GitHub Actions workflow in
 
 ## Try it
 
-With the app running, create an alert that fires as soon as bitcoin is above $1:
+With the app running, register, log in, and create an alert that fires as soon as
+bitcoin is above $1:
 
 ```
+curl -X POST localhost:8080/api/auth/register -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"correct-horse-battery"}'
+
+curl -X POST localhost:8080/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"correct-horse-battery"}'
+# copy the accessToken from the answer, then:
+
 curl -X POST localhost:8080/api/alerts -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <accessToken>" \
   -d '{"coin":"bitcoin","direction":"ABOVE","targetPrice":1}'
 ```
 
-Within a minute the app logs `ALERT bitcoin is above 1 ...`. You can also look at:
+Within a minute the app logs `ALERT bitcoin is above 1 ...`. You can also look at
+(each needs the same `Authorization` header):
 
-- `GET /api/alerts` for every alert and its status
+- `GET /api/alerts` for your alerts and their status
 - `GET /api/prices` for the latest prices the watcher saw
 
 Prices come from CoinGecko's free API, checked every 60 seconds. Change this with
