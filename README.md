@@ -26,12 +26,29 @@ each one adds one idea.
 - [x] Redis price cache
 - [x] Idempotency keys, so a retried request can't create a duplicate alert
 - [x] Login and per-user alerts, using signed tokens
-- [ ] Rate limiting
-- [ ] PostgreSQL storage, so several copies of the app share the same alerts
+
+**Next up**
+
+- [ ] Rate limiting with a token bucket in Redis, including login and register
+- [ ] PostgreSQL storage, so several copies of the app share the same alerts and accounts. It also closes the small idempotency gap.
+- [ ] Alert history: what fired, when, and at what price
+- [ ] Real notifications to phones through Telegram, email or push. Alerts only reach the log today.
+
+**Product**
+
+- [ ] Meme coin mode: a `market` field on each alert (major or meme), prices from a DEX data source such as DexScreener, and safety warnings for low liquidity or a few wallets holding most of the supply
+- [ ] Sign in with X for the meme coin mode
+- [ ] Keyword and account alerts from X. The X API is paid, so check the pricing before building on it.
+- [ ] Plain-English alerts and news explanations (AI)
+- [ ] Web app in its own repository (`crypto-alerts-web`, React), with a live dashboard
+
+**Production readiness**
+
 - [ ] Load balancing with Nginx
 - [ ] Kubernetes manifests
-- [ ] Live dashboard
-- [ ] Plain-English alerts and news explanations (AI)
+- [ ] Monitoring with metrics and dashboards (Prometheus and Grafana), so a broken price fetch gets noticed
+- [ ] Secrets handling: keys for X and AI services stay out of the repository and are loaded from the environment or a secrets manager
+- [ ] A "not financial advice" disclaimer before this is ever offered to real users
 
 ## Run it
 
