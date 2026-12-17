@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component
 class PriceWatcher(
     private val alertService: AlertService,
     private val priceSource: PriceSource,
-    private val priceCache: PriceCache,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -36,7 +35,6 @@ class PriceWatcher(
                 log.warn("No price found for {}. Check the coin id spelling.", missing)
             }
 
-            priceCache.put(prices)
             alertService.evaluate(prices)
         } catch (e: Exception) {
             // A failed fetch must not kill the schedule. We just try again next time.
