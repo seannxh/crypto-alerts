@@ -29,6 +29,13 @@ class PriceWatcher(
 
         try {
             val prices = priceSource.fetchPrices(coins)
+
+            // A misspelled coin id never gets a price, so its alert would wait forever. Say so.
+            val missing = coins - prices.keys
+            if (missing.isNotEmpty()) {
+                log.warn("No price found for {}. Check the coin id spelling.", missing)
+            }
+
             priceCache.update(prices)
             alertService.evaluate(prices)
         } catch (e: Exception) {

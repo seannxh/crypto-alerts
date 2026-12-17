@@ -63,6 +63,18 @@ class PriceWatcherTest {
     }
 
     @Test
+    fun `a coin with no price does not stop other alerts from firing`() {
+        service.create("bitcoin", Direction.ABOVE, BigDecimal("1"))
+        service.create("notacoin", Direction.ABOVE, BigDecimal("1"))
+
+        watcherWith(fakePrices("bitcoin" to "100500")).poll()
+
+        val byCoin = service.list().associateBy { it.coin }
+        assertEquals(AlertStatus.TRIGGERED, byCoin.getValue("bitcoin").status)
+        assertEquals(AlertStatus.ACTIVE, byCoin.getValue("notacoin").status)
+    }
+
+    @Test
     fun `poll survives a failing price source and leaves rules active`() {
         service.create("bitcoin", Direction.ABOVE, BigDecimal("100000"))
         val broken = PriceSource { error("CoinGecko is down") }
