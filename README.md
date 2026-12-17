@@ -1,5 +1,7 @@
 ﻿# Crypto Alerts
 
+[![CI](https://github.com/seannxh/crypto-alerts/actions/workflows/ci.yml/badge.svg)](https://github.com/seannxh/crypto-alerts/actions/workflows/ci.yml)
+
 A small service that watches cryptocurrency prices and tells you when a coin
 crosses a price you picked, for example "Bitcoin above $100,000".
 
@@ -20,7 +22,7 @@ each one adds one idea.
 - [x] Project skeleton
 - [x] Alert rules REST API
 - [x] Price watcher and alert checking
-- [ ] Docker and CI
+- [x] Docker and CI
 - [ ] Redis price cache
 - [ ] Rate limiting
 - [ ] Load balancing with Nginx
@@ -35,6 +37,25 @@ Requires Java 25. The Gradle wrapper downloads everything else.
 ```
 ./gradlew bootRun
 ```
+
+## Run it in Docker
+
+```
+docker build -t crypto-alerts .
+docker run -p 8080:8080 crypto-alerts
+```
+
+The image is built in two stages: a full JDK builds the jar, then only the jar and a
+small JRE are copied into the final image, which runs as a non-root user.
+
+## Continuous integration
+
+Every pull request and every push to `main` runs the GitHub Actions workflow in
+`.github/workflows/ci.yml`:
+
+1. **Build and test.** Runs `./gradlew build`, which compiles and runs every test.
+2. **Docker image.** Builds the image, starts a container and waits for
+   `/actuator/health` to report `UP`.
 
 ## Try it
 
