@@ -1,0 +1,73 @@
+package com.sean.cryptoalerts.alert
+
+import org.junit.jupiter.api.Test
+import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import java.time.Clock
+
+class AlertControllerTest {
+
+    private val service = AlertService(InMemoryAlertRepository(), Clock.systemUTC())
+    private val mvc: MockMvc = MockMvcBuilders.standaloneSetup(AlertController(service)).build()
+
+    private fun createAlert(body: String) =
+        mvc.perform(post("/api/alerts").contentType(MediaType.APPLICATION_JSON).content(body))
+
+    @Test
+    fun `POST creates an alert and returns 201`() {
+        createAlert("""{"coin":"Bitcoin","direction":"ABOVE","targetPrice":100000}""")
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.coin").value("bitcoin"))
+            .andExpect(jsonPath("$.direction").value("ABOVE"))
+            .andExpect(jsonPath("$.status").value("ACTIVE"))
+    }
+
+    @Test
+    fun `POST rejects a target price of zero`() {
+        createAlert("""{"coin":"bitcoin","direction":"ABOVE","targetPrice":0}""")
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `POST rejects a missing coin`() {
+        createAlert("""{"direction":"ABOVE","targetPrice":100000}""")
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `POST rejects a coin with odd characters`() {
+        createAlert("""{"coin":"bit coin!","direction":"ABOVE","targetPrice":100000}""")
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `GET lists the created alerts`() {
+        createAlert("""{"coin":"bitcoin","direction":"ABOVE","targetPrice":100000}""")
+        createAlert("""{"coin":"ethereum","direction":"BELOW","targetPrice":2000}""")
+
+        mvc.perform(get("/api/alerts"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[0].coin").value("bitcoin"))
+            .andExpect(jsonPath("$[1].coin").value("ethereum"))
+    }
+
+    @Test
+    fun `DELETE removes an alert and returns 204`() {
+        val rule = service.create("bitcoin", Direction.ABOVE, java.math.BigDecimal("100000"))
+
+        mvc.perform(delete("/api/alerts/${rule.id}")).andExpect(status().isNoContent)
+        mvc.perform(get("/api/alerts")).andExpect(jsonPath("$.length()").value(0))
+    }
+
+    @Test
+    fun `DELETE returns 404 for an unknown alert`() {
+        mvc.perform(delete("/api/alerts/does-not-exist")).andExpect(status().isNotFound)
+    }
+}

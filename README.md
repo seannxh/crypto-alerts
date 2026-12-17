@@ -18,7 +18,7 @@ each one adds one idea.
 ## Roadmap
 
 - [x] Project skeleton
-- [ ] Alert rules REST API
+- [x] Alert rules REST API
 - [ ] Price watcher and alert checking
 - [ ] Docker and CI
 - [ ] Redis price cache
