@@ -13,6 +13,7 @@ import java.time.Instant
 interface AlertRepository {
     fun save(rule: AlertRule): AlertRule
     fun findAll(): List<AlertRule>
+    fun findActive(): List<AlertRule>
     fun deleteById(id: String): Boolean
 
     /**
@@ -40,6 +41,9 @@ class InMemoryAlertRepository : AlertRepository {
 
     @Synchronized
     override fun findAll(): List<AlertRule> = rules.values.toList()
+
+    @Synchronized
+    override fun findActive(): List<AlertRule> = rules.values.filter { it.status == AlertStatus.ACTIVE }
 
     @Synchronized
     override fun deleteById(id: String): Boolean = rules.remove(id) != null

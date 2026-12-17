@@ -33,8 +33,7 @@ class AlertService(
     fun delete(id: String): Boolean = repository.deleteById(id)
 
     /** The coins we still need prices for. Fired rules don't need watching. */
-    fun activeCoins(): Set<String> =
-        repository.findAll().filter { it.status == AlertStatus.ACTIVE }.map { it.coin }.toSet()
+    fun activeCoins(): Set<String> = repository.findActive().map { it.coin }.toSet()
 
     /**
      * Checks every active rule against the latest prices.
@@ -42,8 +41,7 @@ class AlertService(
      * Returns the rules that fired.
      */
     fun evaluate(prices: Map<String, BigDecimal>): List<AlertRule> {
-        val fired = repository.findAll()
-            .filter { it.status == AlertStatus.ACTIVE }
+        val fired = repository.findActive()
             .mapNotNull { rule ->
                 val price = prices[rule.coin]
                 if (price != null && rule.isCrossedBy(price)) {
