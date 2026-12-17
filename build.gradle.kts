@@ -39,3 +39,8 @@ kotlin {
 tasks.test {
     useJUnitPlatform()
 }
+
+// Build only the runnable Spring Boot jar, so the Dockerfile has exactly one jar to copy.
+tasks.jar {
+    enabled = false
+}
