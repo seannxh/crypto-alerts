@@ -21,4 +21,11 @@ data class AlertRule(
     val status: AlertStatus,
     val createdAt: Instant,
     val triggeredAt: Instant? = null,
-)
+    val triggeredPrice: BigDecimal? = null,
+) {
+    /** True when this price is at or past the target in the rule's direction. */
+    fun isCrossedBy(price: BigDecimal): Boolean = when (direction) {
+        Direction.ABOVE -> price >= targetPrice
+        Direction.BELOW -> price <= targetPrice
+    }
+}

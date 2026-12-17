@@ -13,7 +13,7 @@ import java.time.Clock
 
 class AlertControllerTest {
 
-    private val service = AlertService(InMemoryAlertRepository(), Clock.systemUTC())
+    private val service = AlertService(InMemoryAlertRepository(), AlertNotifier { }, Clock.systemUTC())
     private val mvc: MockMvc = MockMvcBuilders.standaloneSetup(AlertController(service)).build()
 
     private fun createAlert(body: String) =

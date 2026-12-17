@@ -1,6 +1,8 @@
 package com.sean.cryptoalerts.alert
 
 import org.springframework.stereotype.Repository
+import java.math.BigDecimal
+import java.time.Instant
 
 /**
  * Where alert rules are stored.
@@ -12,6 +14,13 @@ interface AlertRepository {
     fun save(rule: AlertRule): AlertRule
     fun findAll(): List<AlertRule>
     fun deleteById(id: String): Boolean
+
+    /**
+     * Marks an ACTIVE rule as TRIGGERED and returns it.
+     * Returns null if the rule no longer exists or already fired, so a rule
+     * can never fire twice and a deleted rule can never come back.
+     */
+    fun markTriggered(id: String, price: BigDecimal, at: Instant): AlertRule?
 }
 
 /**
@@ -34,4 +43,14 @@ class InMemoryAlertRepository : AlertRepository {
 
     @Synchronized
     override fun deleteById(id: String): Boolean = rules.remove(id) != null
+
+    @Synchronized
+    override fun markTriggered(id: String, price: BigDecimal, at: Instant): AlertRule? {
+        val rule = rules[id] ?: return null
+        if (rule.status != AlertStatus.ACTIVE) return null
+
+        val triggered = rule.copy(status = AlertStatus.TRIGGERED, triggeredAt = at, triggeredPrice = price)
+        rules[id] = triggered
+        return triggered
+    }
 }

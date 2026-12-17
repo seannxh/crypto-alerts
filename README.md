@@ -19,7 +19,7 @@ each one adds one idea.
 
 - [x] Project skeleton
 - [x] Alert rules REST API
-- [ ] Price watcher and alert checking
+- [x] Price watcher and alert checking
 - [ ] Docker and CI
 - [ ] Redis price cache
 - [ ] Rate limiting
@@ -35,6 +35,23 @@ Requires Java 25. The Gradle wrapper downloads everything else.
 ```
 ./gradlew bootRun
 ```
+
+## Try it
+
+With the app running, create an alert that fires as soon as bitcoin is above $1:
+
+```
+curl -X POST localhost:8080/api/alerts -H "Content-Type: application/json" \
+  -d '{"coin":"bitcoin","direction":"ABOVE","targetPrice":1}'
+```
+
+Within a minute the app logs `ALERT bitcoin is above 1 ...`. You can also look at:
+
+- `GET /api/alerts` for every alert and its status
+- `GET /api/prices` for the latest prices the watcher saw
+
+Prices come from CoinGecko's free API, checked every 60 seconds. Change this with
+`alerts.polling.interval-ms`.
 
 ## Test it
 

@@ -14,6 +14,7 @@ class AlertServiceTest {
     private val now = Instant.parse("2026-01-01T00:00:00Z")
     private val service = AlertService(
         repository = InMemoryAlertRepository(),
+        notifier = AlertNotifier { },
         clock = Clock.fixed(now, ZoneOffset.UTC),
     )
 
