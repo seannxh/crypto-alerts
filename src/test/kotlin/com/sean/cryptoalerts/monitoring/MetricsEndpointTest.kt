@@ -34,7 +34,9 @@ fun scrape(port: Int, path: String, user: String? = null, password: String? = nu
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
-        TestProperties.NO_POLLING, TestProperties.MEMORY_SESSIONS, TestProperties.NO_REDIS_SESSIONS,
+        TestProperties.MEMORY_SESSIONS, TestProperties.NO_REDIS_SESSIONS,
+        // Polling stays on, because the price metrics belong to the watcher. No alert exists, so it
+        // never calls the real price API.
         "metrics.user=prometheus", "metrics.password=test-only-password",
     ],
 )
@@ -64,6 +66,13 @@ class MetricsEndpointTest {
 
         assertEquals(200, reply.status)
         assertTrue(reply.body.contains("jvm_memory_used_bytes"), "JVM metrics are missing")
+        // Our own business metrics are registered at start, so they show up before anything happens.
+        for (name in listOf(
+            "alerts_added_total", "alerts_fired_total", "alerts_active", "price_fetch_seconds_count",
+            "price_fetch_failures_total", "price_cache_hits_total", "price_cache_misses_total", "logins_total",
+        )) {
+            assertTrue(reply.body.contains(name), "$name is missing from the metrics")
+        }
     }
 
     @Test

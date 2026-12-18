@@ -1,7 +1,8 @@
-﻿package com.sean.cryptoalerts.alert
+package com.sean.cryptoalerts.alert
 
 import com.sean.cryptoalerts.idempotency.FakeIdempotencyStore
 import com.sean.cryptoalerts.idempotency.IdempotencyRecord
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
@@ -18,7 +19,7 @@ class AlertCreationServiceTest {
     private val user = "user-1"
 
     private val store = FakeIdempotencyStore()
-    private val alerts = AlertService(InMemoryAlertRepository(), AlertNotifier { }, Clock.systemUTC())
+    private val alerts = AlertService(InMemoryAlertRepository(), AlertNotifier { }, Clock.systemUTC(), SimpleMeterRegistry())
     private val creation = AlertCreationService(alerts, store, JsonMapper.builder().findAndAddModules().build())
 
     private val hundredK = BigDecimal("100000")
@@ -118,7 +119,7 @@ class AlertCreationServiceTest {
             override fun save(rule: AlertRule): AlertRule = error("database is down")
         }
         val broken = AlertCreationService(
-            AlertService(brokenRepository, AlertNotifier { }, Clock.systemUTC()),
+            AlertService(brokenRepository, AlertNotifier { }, Clock.systemUTC(), SimpleMeterRegistry()),
             store,
             JsonMapper.builder().findAndAddModules().build(),
         )

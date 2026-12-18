@@ -1,4 +1,4 @@
-﻿package com.sean.cryptoalerts.price
+package com.sean.cryptoalerts.price
 
 import com.sean.cryptoalerts.alert.AlertNotifier
 import com.sean.cryptoalerts.alert.AlertRule
@@ -6,6 +6,7 @@ import com.sean.cryptoalerts.alert.AlertService
 import com.sean.cryptoalerts.alert.AlertStatus
 import com.sean.cryptoalerts.alert.Direction
 import com.sean.cryptoalerts.alert.InMemoryAlertRepository
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
@@ -18,9 +19,9 @@ class PriceWatcherTest {
 
     private val notified = mutableListOf<AlertRule>()
     private val fetchedCoins = mutableListOf<Set<String>>()
-    private val service = AlertService(InMemoryAlertRepository(), AlertNotifier { notified.add(it) }, Clock.systemUTC())
+    private val service = AlertService(InMemoryAlertRepository(), AlertNotifier { notified.add(it) }, Clock.systemUTC(), SimpleMeterRegistry())
 
-    private fun watcherWith(source: PriceSource) = PriceWatcher(service, source)
+    private fun watcherWith(source: PriceSource) = PriceWatcher(service, source, SimpleMeterRegistry())
 
     private fun fakePrices(vararg prices: Pair<String, String>) = PriceSource { coins ->
         fetchedCoins.add(coins)

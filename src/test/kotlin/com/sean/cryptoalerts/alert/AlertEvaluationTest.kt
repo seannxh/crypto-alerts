@@ -1,5 +1,6 @@
-﻿package com.sean.cryptoalerts.alert
+package com.sean.cryptoalerts.alert
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
@@ -19,6 +20,7 @@ class AlertEvaluationTest {
         repository = InMemoryAlertRepository(),
         notifier = AlertNotifier { notified.add(it) },
         clock = Clock.fixed(now, ZoneOffset.UTC),
+        meters = SimpleMeterRegistry(),
     )
 
     private fun prices(coin: String, price: String) = mapOf(coin to BigDecimal(price))
@@ -87,6 +89,7 @@ class AlertEvaluationTest {
             repository = InMemoryAlertRepository(),
             notifier = AlertNotifier { error("email provider is down") },
             clock = Clock.fixed(now, ZoneOffset.UTC),
+            meters = SimpleMeterRegistry(),
         )
         failing.create(user, "bitcoin", Direction.ABOVE, BigDecimal("100000"))
 

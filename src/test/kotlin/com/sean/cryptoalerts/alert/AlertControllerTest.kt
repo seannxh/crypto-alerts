@@ -1,7 +1,8 @@
-﻿package com.sean.cryptoalerts.alert
+package com.sean.cryptoalerts.alert
 
 import com.jayway.jsonpath.JsonPath
 import com.sean.cryptoalerts.idempotency.FakeIdempotencyStore
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
 import tools.jackson.databind.json.JsonMapper
@@ -21,7 +22,7 @@ class AlertControllerTest {
 
     private val user = Principal { "user-1" }
 
-    private val service = AlertService(InMemoryAlertRepository(), AlertNotifier { }, Clock.systemUTC())
+    private val service = AlertService(InMemoryAlertRepository(), AlertNotifier { }, Clock.systemUTC(), SimpleMeterRegistry())
     private val creation = AlertCreationService(
         service,
         FakeIdempotencyStore(),

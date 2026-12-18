@@ -1,5 +1,6 @@
 package com.sean.cryptoalerts.price
 
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 
@@ -13,13 +14,21 @@ import java.math.BigDecimal
 class CachingPriceSource(
     private val source: PriceSource,
     private val cache: PriceCache,
+    meters: MeterRegistry,
 ) : PriceSource {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
+    // These count coins, not requests, and carry no tags. A coin id comes from users, so it must never
+    // be a tag (see the cardinality rule in AlertService).
+    private val hits = meters.counter("price.cache.hits")
+    private val misses = meters.counter("price.cache.misses")
+
     override fun fetchPrices(coins: Set<String>): Map<String, BigDecimal> {
         val cached = cache.get(coins)
         val missing = coins - cached.keys
+        hits.increment(cached.size.toDouble())
+        misses.increment(missing.size.toDouble())
 
         if (missing.isEmpty()) {
             log.debug("Prices for {} came from the cache", coins)

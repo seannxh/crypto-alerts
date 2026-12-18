@@ -1,5 +1,6 @@
-﻿package com.sean.cryptoalerts.alert
+package com.sean.cryptoalerts.alert
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
@@ -21,6 +22,7 @@ class AlertServiceTest {
         repository = InMemoryAlertRepository(),
         notifier = AlertNotifier { },
         clock = Clock.fixed(now, ZoneOffset.UTC),
+        meters = SimpleMeterRegistry(),
     )
 
     @Test

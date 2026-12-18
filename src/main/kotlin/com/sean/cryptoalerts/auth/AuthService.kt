@@ -1,5 +1,6 @@
 package com.sean.cryptoalerts.auth
 
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
@@ -12,7 +13,13 @@ class AuthService(
     private val users: UserRepository,
     private val passwordEncoder: PasswordEncoder,
     private val clock: Clock,
+    meters: MeterRegistry,
 ) {
+
+    // The only tag is result, which is success or failure. The email must never be a tag (see the
+    // cardinality rule in AlertService). A burst of failures is how password guessing looks.
+    private val loginsSucceeded = meters.counter("logins", "result", "success")
+    private val loginsFailed = meters.counter("logins", "result", "failure")
 
     // A real hash of a throwaway password, used when the email is unknown (see login).
     private val unknownUserHash: String = hash("not-a-real-password")
@@ -35,6 +42,17 @@ class AuthService(
 
     /** Returns the user if the email and password are right, and throws 401 if they are not. */
     fun login(email: String, password: String): User {
+        val user = try {
+            checkLogin(email, password)
+        } catch (e: ResponseStatusException) {
+            loginsFailed.increment()
+            throw e
+        }
+        loginsSucceeded.increment()
+        return user
+    }
+
+    private fun checkLogin(email: String, password: String): User {
         // No registered password can be this long, so don't spend time hashing it.
         if (tooLongForBcrypt(password)) throw WRONG_LOGIN
 

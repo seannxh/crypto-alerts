@@ -1,5 +1,6 @@
 package com.sean.cryptoalerts.price
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import kotlin.test.assertEquals
@@ -15,7 +16,7 @@ class CachingPriceSourceTest {
         coins.filter { it != "notacoin" }.associateWith { BigDecimal("100") }
     }
 
-    private val source = CachingPriceSource(realSource, cache)
+    private val source = CachingPriceSource(realSource, cache, SimpleMeterRegistry())
 
     @Test
     fun `a cold cache asks the real source and saves the answer`() {

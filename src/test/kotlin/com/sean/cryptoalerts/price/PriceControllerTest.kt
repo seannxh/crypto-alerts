@@ -1,9 +1,10 @@
-﻿package com.sean.cryptoalerts.price
+package com.sean.cryptoalerts.price
 
 import com.sean.cryptoalerts.alert.AlertNotifier
 import com.sean.cryptoalerts.alert.AlertService
 import com.sean.cryptoalerts.alert.Direction
 import com.sean.cryptoalerts.alert.InMemoryAlertRepository
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -15,7 +16,7 @@ import java.time.Clock
 class PriceControllerTest {
 
     private val cache = FakePriceCache()
-    private val alerts = AlertService(InMemoryAlertRepository(), AlertNotifier { }, Clock.systemUTC())
+    private val alerts = AlertService(InMemoryAlertRepository(), AlertNotifier { }, Clock.systemUTC(), SimpleMeterRegistry())
     private val mvc = MockMvcBuilders.standaloneSetup(PriceController(cache, alerts)).build()
 
     @Test

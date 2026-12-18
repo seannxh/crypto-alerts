@@ -1,5 +1,6 @@
 package com.sean.cryptoalerts.auth
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
@@ -14,7 +15,7 @@ import kotlin.test.assertTrue
 class AuthServiceTest {
 
     private val encoder = BCryptPasswordEncoder()
-    private val auth = AuthService(InMemoryUserRepository(), encoder, Clock.systemUTC())
+    private val auth = AuthService(InMemoryUserRepository(), encoder, Clock.systemUTC(), SimpleMeterRegistry())
 
     @Test
     fun `register stores a hash, never the password`() {

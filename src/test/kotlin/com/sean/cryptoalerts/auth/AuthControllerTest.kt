@@ -1,5 +1,6 @@
 package com.sean.cryptoalerts.auth
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockHttpSession
@@ -18,7 +19,7 @@ import kotlin.test.assertNull
 /** Checks the input rules and the session behaviour. Security rules are in SecurityIntegrationTest. */
 class AuthControllerTest {
 
-    private val auth = AuthService(InMemoryUserRepository(), BCryptPasswordEncoder(), Clock.systemUTC())
+    private val auth = AuthService(InMemoryUserRepository(), BCryptPasswordEncoder(), Clock.systemUTC(), SimpleMeterRegistry())
     private val loginSessions = LoginSessions(HttpSessionSecurityContextRepository())
     private val mvc = MockMvcBuilders.standaloneSetup(AuthController(auth, loginSessions)).build()
 
