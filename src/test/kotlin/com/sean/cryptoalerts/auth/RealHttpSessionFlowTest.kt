@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
         TestProperties.NO_POLLING, TestProperties.MEMORY_SESSIONS,
-        TestProperties.NO_REDIS_SESSIONS, TestProperties.INSECURE_COOKIE,
+        TestProperties.NO_REDIS_SESSIONS, TestProperties.INSECURE_COOKIE, TestProperties.NO_RATE_LIMIT,
     ],
 )
 class RealHttpSessionFlowTest {
@@ -51,6 +51,9 @@ class RealHttpSessionFlowTest {
             if (withCsrf) cookie("XSRF-TOKEN")?.let { request.header("X-XSRF-TOKEN", it) }
             return send(request)
         }
+
+        /** Sends a request exactly as built, without adding the CSRF header for you. */
+        fun sendRaw(request: HttpRequest.Builder): Reply = send(request)
 
         private fun send(request: HttpRequest.Builder): Reply {
             val response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
@@ -128,6 +131,37 @@ class RealHttpSessionFlowTest {
         )
         assertEquals(401, thief.get("/api/alerts").status)
         assertEquals(401, browser.get("/api/alerts").status)
+    }
+
+    @Test
+    fun `login hands out a fresh CSRF token, so one planted beforehand is useless`() {
+        val browser = browser()
+        val email = newEmail()
+        browser.post("/api/auth/register", credentials(email))
+        val tokenBeforeLogin = browser.cookie("XSRF-TOKEN")
+        assertNotNull(tokenBeforeLogin)
+
+        val login = browser.post("/api/auth/login", credentials(email))
+
+        assertEquals(200, login.status)
+        val tokenAfterLogin = browser.cookie("XSRF-TOKEN")
+        assertNotNull(tokenAfterLogin)
+        assertNotEquals(tokenBeforeLogin, tokenAfterLogin)
+
+        // Sending the old value in the header, with the new one in the cookie, is refused.
+        val stale = HttpRequest.newBuilder(URI.create("http://localhost:$port/api/auth/logout"))
+            .header("X-XSRF-TOKEN", tokenBeforeLogin)
+            .POST(HttpRequest.BodyPublishers.noBody())
+        assertEquals(403, browser.sendRaw(stale).status)
+        // The current one works.
+        assertEquals(200, browser.post("/api/auth/logout").status)
+    }
+
+    @Test
+    fun `the CSRF cookie is marked SameSite Lax`() {
+        val csrfCookie = Browser().get("/api/auth/csrf").setCookies.first { it.startsWith("XSRF-TOKEN=") }
+
+        assertTrue(csrfCookie.contains("SameSite=Lax", ignoreCase = true), csrfCookie)
     }
 
     @Test

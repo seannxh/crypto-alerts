@@ -28,7 +28,10 @@ import kotlin.test.assertFalse
  * Real cookies and real HTTP are covered by RealHttpSessionFlowTest.
  */
 @SpringBootTest(
-    properties = [TestProperties.NO_POLLING, TestProperties.MEMORY_SESSIONS, TestProperties.NO_REDIS_SESSIONS],
+    properties = [
+        TestProperties.NO_POLLING, TestProperties.MEMORY_SESSIONS, TestProperties.NO_REDIS_SESSIONS,
+        TestProperties.NO_RATE_LIMIT,
+    ],
 )
 class SecurityIntegrationTest {
 

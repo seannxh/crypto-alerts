@@ -29,10 +29,10 @@ each one adds one idea.
 
 **Next up**
 
-- [ ] Rate limiting with a token bucket in Redis, including login and register
+- [x] Rate limiting with a token bucket in Redis, including login and register
 - [ ] PostgreSQL storage, so several copies of the app share the same alerts and accounts. It also closes the small idempotency gap.
 - [ ] Alert history: what fired, when, and at what price
-- [ ] Real notifications to phones through Telegram, email or push. Alerts only reach the log today.
+- [x] Phone notifications through Telegram (email and push could be added the same way)
 
 **Product**
 
@@ -122,10 +122,106 @@ nobody can log in and logged-in requests fail.** The price cache is the opposite
 speeds things up, so the app carries on without it. The health check still reports `UP` when
 Redis is down, so Kubernetes doesn't restart healthy copies of the app.
 
-Known limits, planned for later PRs: no rate limiting on login yet, no email verification,
-accounts live in memory until the PostgreSQL PR, and registering reveals whether an email is
-already taken. A web app on a different site would also need CORS settings, which come with
-the web app.
+How the CSRF check works, and its limits: the `XSRF-TOKEN` cookie is a "double submit" secret. It
+isn't tied to the session, so login hands out a fresh one, which means a value planted in the
+browser beforehand doesn't survive into the logged-in session. A web app must read the cookie
+again after logging in and must be served from the same site as the API, for example behind one
+reverse proxy. A page on a different site can't read the cookie.
+
+Known limits, planned for later PRs:
+
+- No email verification, and registering reveals whether an email is already taken.
+- A session expires after 30 minutes of no use, with no absolute lifetime.
+- Accounts live in memory until the PostgreSQL PR.
+- The Compose file publishes the app on this machine only, and sets the cookie as not `Secure`
+  for plain http. Don't expose that setup on a real network.
+
+## Rate limiting
+
+Without a limit, anyone can try thousands of passwords a minute, or hammer the API until CoinGecko
+or Redis struggles. Every caller gets a **token bucket**: a bucket that holds up to `capacity`
+tokens and gets `refill-per-minute` tokens back every minute. Each request takes one token. A full
+bucket allows a burst, and after that the caller can only go as fast as the refill. An empty bucket
+means the request is refused.
+
+| Scope | Applies to | Keyed by | Default |
+| --- | --- | --- | --- |
+| `auth` | everything under `/api/auth` (csrf, register, login) | client IP | burst of 10, then 10 per minute |
+| `user` | everything under `/api/alerts`, and `/api/prices` | logged-in user id | burst of 60, then 60 per minute |
+
+Change them with `alerts.rate-limit.auth.*` and `alerts.rate-limit.user.*` in `application.properties`
+(`capacity` and `refill-per-minute`), or turn the whole thing off with `alerts.rate-limit.enabled=false`.
+The health check is never limited.
+
+When the bucket is empty the answer is `429 Too Many Requests` with a `Retry-After` header (whole
+seconds until a token is back) and a short JSON body. Every limited answer also carries
+`X-RateLimit-Limit` and `X-RateLimit-Remaining`.
+
+How it works:
+
+- **Atomic in Redis.** The buckets are Redis keys named `ratelimit:<scope>:<id>`. Reading the
+  bucket, adding the refill, taking a token and writing it back is one Lua script, which Redis runs
+  without interruption. Two copies of the app can't both see the same last token. The script uses
+  the time of the Redis server, so copies of the app with different clocks agree. Each key expires
+  once the bucket would be full again, so idle callers cost nothing.
+- **Where it runs.** A servlet filter that runs after Spring Security, so it can see who is logged
+  in. It still runs before the password is checked. A request Spring Security refuses first (a `401`,
+  or a `403` for a missing CSRF header) is not counted.
+- **If Redis is down, requests are let through** (and a warning is logged). Rate limiting is
+  protection, not a feature, so a broken Redis should not also take the API down. The price is that
+  during an outage password guessing is not slowed, until Redis is back.
+- **Limits per IP.** People behind the same network (an office, a school) share one `auth` bucket.
+
+**Behind a load balancer, this must be revisited.** The client IP is `request.remoteAddr`, the address
+that opened the connection. The `X-Forwarded-For` header is ignored on purpose, because anyone can
+send a fake one and get a new bucket for every request. But once Nginx or another balancer sits in
+front, `remoteAddr` is the balancer, so every user would share ONE `auth` bucket. When the balancer
+is added, trust `X-Forwarded-For` only for requests that come from the balancer's own address.
+
+## Phone notifications
+
+When an alert fires, the app writes it to the log and, if the user set a Telegram chat id, sends
+a plain text message such as `bitcoin is above 100000 (now 100500)` through a Telegram bot.
+
+**Set up the bot (once, by whoever runs the server)**
+
+1. In Telegram, message `@BotFather`, send `/newbot` and follow the questions.
+2. BotFather answers with a token. It is a secret: anyone who has it controls the bot.
+3. Start the app with the token in the `TELEGRAM_BOT_TOKEN` environment variable:
+   `TELEGRAM_BOT_TOKEN=... ./gradlew bootRun`. With Docker Compose, export the variable in your
+   shell (or put it in a `.env` file that git ignores) and `compose.yaml` passes it on.
+   There is no default. Without it Telegram is switched off, the log says so at startup, and
+   the endpoint below refuses to save a chat id.
+
+**Find your chat id (each user)**
+
+1. Open your bot in Telegram and send it any message. A bot can only write to people who
+   wrote to it first.
+2. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser. Look for
+   `"chat":{"id":123456789,...}`. That number is your chat id. (Or message a helper bot such as
+   `@userinfobot`, which tells you your id.) Only open that URL yourself: it contains the token.
+
+**Endpoints** (need a login, like everything under `/api`)
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /api/me/notifications` | Returns `{"telegramChatId": "123456789", "telegramEnabled": true}`. |
+| `PUT /api/me/notifications` | Body `{"telegramChatId": "123456789"}`. `null` or a missing field clears it. |
+
+The chat id is digits with an optional leading minus (groups), at most 15 digits, otherwise `400`.
+If the server has no bot token, setting a chat id gets `503` with an honest message.
+
+**Honest limits**
+
+- The user types the chat id by hand. Nothing checks that it is theirs, and nothing sends a
+  test message, so a wrong id sends alerts to the wrong chat. Linking by a one-time code
+  would fix this later.
+- Delivery is at most once. An alert is saved as fired before the message goes out, and a
+  failed send is logged and not retried.
+- The token is part of the Telegram URL, so the code never logs exception messages from that
+  call, only the HTTP status or a generic sentence. Settings live in memory until the PostgreSQL PR.
+- This was built and tested against a fake local server. It has not been tried with a real bot.
+
 ## Safe retries with Idempotency-Key
 
 A phone on a bad connection sends "create alert", never hears back, and sends it again.
