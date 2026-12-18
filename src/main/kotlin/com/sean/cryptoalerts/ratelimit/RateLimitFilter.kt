@@ -22,10 +22,13 @@ import org.springframework.web.filter.OncePerRequestFilter
  * guess before the password is checked. (A request Security refuses itself, such as 401 or a CSRF 403,
  * never reaches this filter. Those cost an attacker nothing worth limiting.)
  *
- * The IP is request.remoteAddr and nothing else. The X-Forwarded-For header is NOT used, because
- * anyone can send a fake one and get a fresh bucket for every request. The catch: behind a load
- * balancer remoteAddr is the balancer's address, so all users would share ONE auth bucket. Revisit
- * this (trust the header only from the balancer's address) when a load balancer is added.
+ * The IP is request.remoteAddr and nothing else, and this filter never reads X-Forwarded-For itself,
+ * because anyone can send a fake one and get a fresh bucket for every request. Behind a reverse
+ * proxy, remoteAddr would be the proxy's address and all users would share ONE auth bucket. So the
+ * production setup sets FORWARD_HEADERS=native. Then Tomcat itself replaces remoteAddr with the
+ * X-Forwarded-For address, but only when the connection comes from a private-network address (the
+ * proxy), never from the internet. This works only because the app's port is not published, so the
+ * proxy is the only thing that can reach it. Don't publish the app's port in production.
  *
  * Limits are per IP: people on the same network (an office, a school) share one "auth" bucket.
  */

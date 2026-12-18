@@ -32,6 +32,21 @@ jobs:
       - name: Build and run tests
         run: ./gradlew build
 
+  deploy-config:
+    name: Production Compose file
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Catches typos and missing settings in the production file before they reach a server.
+      # The values are throwaway, only needed to fill in the blanks.
+      - name: Check deploy/compose.yaml
+        run: docker compose -f deploy/compose.yaml config --quiet
+        env:
+          DOMAIN: alerts.example.com
+          DB_PASSWORD: ci-only
+          REDIS_PASSWORD: ci-only
+
   docker:
     name: Docker image
     runs-on: ubuntu-latest

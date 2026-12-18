@@ -1,0 +1,77 @@
+# The production setup for one server:  docker compose --env-file .env up -d --build
+# Run it from this folder. See README.md in this folder for the full steps.
+#
+# Only the "web" container is reachable from the internet (ports 80 and 443). The app, the
+# database and Redis have no published ports, so they can only be reached from inside this network.
+services:
+  web:
+    # The website, plus Caddy, which gets the HTTPS certificate and sends /api to the app.
+    build: https://github.com/seannxh/crypto-alerts-web.git#main
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${DOMAIN:?Set DOMAIN in .env, for example alerts.example.com}
+    volumes:
+      # Keeps the HTTPS certificate across restarts, so we don't hit Let's Encrypt's rate limits.
+      - caddy-data:/data
+    depends_on:
+      - app
+
+  app:
+    build: ..
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/cryptoalerts
+      DB_USER: cryptoalerts
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      # Served over https by Caddy, so the cookie may be Secure.
+      SESSION_COOKIE_SECURE: "true"
+      # The app sits behind Caddy: use the real client address for rate limits.
+      FORWARD_HEADERS: native
+      ALERTS_POLLING_INTERVAL_MS: ${POLL_MS:-60000}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cryptoalerts
+      POSTGRES_USER: cryptoalerts
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cryptoalerts -d cryptoalerts"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      # Read by the health check below.
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}", "--appendonly", "yes"]
+    volumes:
+      # Sessions live here. With this volume, people stay logged in across a Redis restart.
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  caddy-data:
+  postgres-data:
+  redis-data:

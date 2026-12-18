@@ -59,6 +59,10 @@ Requires Java 25. The Gradle wrapper downloads everything else.
 ./gradlew bootRun
 ```
 
+## Deploy it on a server
+
+See [deploy/README.md](deploy/README.md): one server, HTTPS by Caddy, nothing but ports 80 and 443 open.
+
 ## Run it in Docker
 
 ```
