@@ -1,27 +1,22 @@
 package com.sean.cryptoalerts.idempotency
 
-/** An IdempotencyStore kept in a plain map, for tests that don't need a real Redis. */
+import java.time.Instant
+
+/** An IdempotencyStore kept in a plain map, for tests that don't need a real database. */
 class FakeIdempotencyStore : IdempotencyStore {
 
     private val records = mutableMapOf<String, IdempotencyRecord>()
 
-    /** Set to true to behave like a store whose Redis is down. */
-    var down = false
-
-    val keys: Set<String> get() = records.keys.toSet()
-
-    override fun claim(key: String, fingerprint: String): IdempotencyRecord? {
-        check(!down) { "Redis is down" }
-        records[key]?.let { return it }
-        records[key] = IdempotencyRecord(fingerprint, response = null)
+    override fun claim(userId: String, key: String, fingerprint: String): IdempotencyRecord? {
+        records["$userId:$key"]?.let { return it }
+        records["$userId:$key"] = IdempotencyRecord(fingerprint, response = "")
         return null
     }
 
-    override fun complete(key: String, fingerprint: String, response: String) {
-        records[key] = IdempotencyRecord(fingerprint, response)
+    override fun complete(userId: String, key: String, response: String) {
+        val record = records.getValue("$userId:$key")
+        records["$userId:$key"] = record.copy(response = response)
     }
 
-    override fun release(key: String) {
-        records.remove(key)
-    }
+    override fun deleteCreatedBefore(cutoff: Instant): Int = 0
 }

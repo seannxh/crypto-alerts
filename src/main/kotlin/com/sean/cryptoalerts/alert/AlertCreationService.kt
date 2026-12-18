@@ -2,9 +2,9 @@ package com.sean.cryptoalerts.alert
 
 import com.sean.cryptoalerts.idempotency.IdempotencyRecord
 import com.sean.cryptoalerts.idempotency.IdempotencyStore
-import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionOperations
 import org.springframework.web.server.ResponseStatusException
 import tools.jackson.databind.json.JsonMapper
 import java.math.BigDecimal
@@ -20,22 +20,25 @@ import java.util.HexFormat
  *
  *  - Same key, same request: return the saved result.
  *  - Same key, different request: refuse with 422, because it is probably a bug.
- *  - Same key while the first request is still running: refuse with 409.
+ *  - Same key while the first request is still running: wait for it, then return its result.
  *  - No key: create the alert as usual.
  *
  * Keys belong to one user. Two users who pick the same key never see each other's results.
+ *
+ * Claiming the key, creating the alert and saving the answer happen in ONE database
+ * transaction. If anything fails or the app crashes half way, all of it is undone, so there is
+ * never an alert without its key, or a key without its alert.
  */
 @Service
 class AlertCreationService(
     private val alerts: AlertService,
     private val store: IdempotencyStore,
     private val json: JsonMapper,
+    private val transaction: TransactionOperations,
 ) {
 
     /** The alert, and whether it is a saved answer to an earlier request. */
     data class Result(val rule: AlertRule, val replayed: Boolean)
-
-    private val log = LoggerFactory.getLogger(javaClass)
 
     fun create(
         userId: String,
@@ -55,21 +58,19 @@ class AlertCreationService(
             )
         }
 
-        val key = "$userId:$idempotencyKey"
         val fingerprint = fingerprintOf(coin, direction, targetPrice)
 
-        val earlier = try {
-            store.claim(key, fingerprint)
-        } catch (e: Exception) {
-            log.warn("Could not check the idempotency key: {}", e.message)
-            throw ResponseStatusException(
-                HttpStatus.SERVICE_UNAVAILABLE,
-                "Could not check the Idempotency-Key right now. Try again shortly.",
-            )
-        }
-        if (earlier != null) return replay(earlier, fingerprint)
-
-        return createAndRemember(userId, key, fingerprint, coin, direction, targetPrice)
+        // An exception anywhere inside rolls the whole transaction back, including the key.
+        return transaction.execute {
+            val earlier = store.claim(userId, idempotencyKey, fingerprint)
+            if (earlier != null) {
+                replay(earlier, fingerprint)
+            } else {
+                val rule = alerts.create(userId, coin, direction, targetPrice)
+                store.complete(userId, idempotencyKey, json.writeValueAsString(rule))
+                Result(rule, replayed = false)
+            }
+        }!!
     }
 
     private fun replay(earlier: IdempotencyRecord, fingerprint: String): Result {
@@ -79,37 +80,7 @@ class AlertCreationService(
                 "This Idempotency-Key was already used with a different request.",
             )
         }
-        val saved = earlier.response ?: throw ResponseStatusException(
-            HttpStatus.CONFLICT,
-            "A request with this Idempotency-Key is still being processed. Try again in a moment.",
-        )
-        return Result(json.readValue(saved, AlertRule::class.java), replayed = true)
-    }
-
-    private fun createAndRemember(
-        userId: String,
-        key: String,
-        fingerprint: String,
-        coin: String,
-        direction: Direction,
-        targetPrice: BigDecimal,
-    ): Result {
-        val rule = try {
-            alerts.create(userId, coin, direction, targetPrice)
-        } catch (e: Exception) {
-            // Nothing was created, so give the key back and let the client retry.
-            runCatching { store.release(key) }
-            throw e
-        }
-
-        // The alert exists now. If saving the answer fails, the client still gets its alert.
-        // It only loses protection against a retry of this one request.
-        try {
-            store.complete(key, fingerprint, json.writeValueAsString(rule))
-        } catch (e: Exception) {
-            log.warn("Alert {} was created but its idempotency record was not saved: {}", rule.id, e.message)
-        }
-        return Result(rule, replayed = false)
+        return Result(json.readValue(earlier.response, AlertRule::class.java), replayed = true)
     }
 
     companion object {

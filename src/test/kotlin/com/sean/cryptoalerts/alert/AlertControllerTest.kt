@@ -1,9 +1,10 @@
-﻿package com.sean.cryptoalerts.alert
+package com.sean.cryptoalerts.alert
 
 import com.jayway.jsonpath.JsonPath
 import com.sean.cryptoalerts.idempotency.FakeIdempotencyStore
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
+import org.springframework.transaction.support.TransactionOperations
 import tools.jackson.databind.json.JsonMapper
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
@@ -26,6 +27,7 @@ class AlertControllerTest {
         service,
         FakeIdempotencyStore(),
         JsonMapper.builder().findAndAddModules().build(),
+        TransactionOperations.withoutTransaction(),
     )
     private val mvc: MockMvc = MockMvcBuilders.standaloneSetup(AlertController(service, creation)).build()
 
