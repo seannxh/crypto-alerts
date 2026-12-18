@@ -14,5 +14,6 @@ object TestProperties {
     // Rate limiting talks to Redis, so tests switch it off unless they are about rate limiting.
     const val NO_RATE_LIMIT = "alerts.rate-limit.enabled=false"
 
+    // Real HTTP tests talk over plain http, and a Secure cookie would not be sent back.
     const val INSECURE_COOKIE = "server.servlet.session.cookie.secure=false"
 }
