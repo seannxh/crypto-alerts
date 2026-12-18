@@ -3,6 +3,7 @@ package com.sean.cryptoalerts.auth
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpStatus
@@ -18,6 +19,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.SecurityContextRepository
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository
 import org.springframework.security.web.csrf.CsrfToken
+import org.springframework.security.web.csrf.CsrfTokenRepository
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler
 import org.springframework.web.filter.OncePerRequestFilter
 
@@ -39,15 +41,18 @@ class SecurityConfig {
      * see 401 instead of the real error.
      */
     @Bean
-    fun securityFilterChain(http: HttpSecurity, contexts: SecurityContextRepository): SecurityFilterChain = http
+    fun securityFilterChain(
+        http: HttpSecurity,
+        contexts: SecurityContextRepository,
+        csrfTokens: CsrfTokenRepository,
+    ): SecurityFilterChain = http
         .securityContext { it.securityContextRepository(contexts) }
         // Browsers send the session cookie by themselves, so another website could make a logged-in
         // user's browser send a request. CSRF protection stops that: every request that changes
         // something must also carry a secret copied from the XSRF-TOKEN cookie into the
         // X-XSRF-TOKEN header, which only our own pages can do.
         .csrf {
-            it.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-                .csrfTokenRequestHandler(CsrfTokenRequestAttributeHandler())
+            it.csrfTokenRepository(csrfTokens).csrfTokenRequestHandler(CsrfTokenRequestAttributeHandler())
         }
         .addFilterAfter(CsrfCookieFilter(), BasicAuthenticationFilter::class.java)
         .authorizeHttpRequests {
@@ -63,6 +68,19 @@ class SecurityConfig {
             it.logoutUrl("/api/auth/logout").logoutSuccessHandler(HttpStatusReturningLogoutSuccessHandler())
         }
         .build()
+
+    /**
+     * Keeps the CSRF token in the XSRF-TOKEN cookie, which page scripts must be able to read.
+     * It gets the same Secure setting as the session cookie, and SameSite=Lax. Spring would
+     * only add Secure when it can see that the request itself was HTTPS, which behind a proxy
+     * that ends the HTTPS connection it can't.
+     */
+    @Bean
+    fun csrfTokenRepository(
+        @Value("\${server.servlet.session.cookie.secure:true}") secure: Boolean,
+    ): CsrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse().apply {
+        setCookieCustomizer { it.secure(secure).sameSite("Lax") }
+    }
 
     @Bean
     fun passwordEncoder(): PasswordEncoder = BCryptPasswordEncoder()
