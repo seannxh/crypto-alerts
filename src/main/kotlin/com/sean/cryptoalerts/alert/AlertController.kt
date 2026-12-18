@@ -11,8 +11,8 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
-import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.math.BigDecimal
 
@@ -35,13 +35,27 @@ data class CreateAlertRequest(
 
 @RestController
 @RequestMapping("/api/alerts")
-class AlertController(private val service: AlertService) {
+class AlertController(
+    private val service: AlertService,
+    private val creation: AlertCreationService,
+) {
 
+    /**
+     * Send an Idempotency-Key header to make retries safe. A retry with the same key
+     * returns the original alert, marked with an Idempotent-Replayed header.
+     */
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    fun create(@Valid @RequestBody request: CreateAlertRequest): AlertRule =
+    fun create(
+        @RequestHeader("Idempotency-Key", required = false) idempotencyKey: String?,
+        @Valid @RequestBody request: CreateAlertRequest,
+    ): ResponseEntity<AlertRule> {
         // Validation has already rejected nulls, so the !! calls are safe.
-        service.create(request.coin!!, request.direction!!, request.targetPrice!!)
+        val result = creation.create(idempotencyKey, request.coin!!, request.direction!!, request.targetPrice!!)
+
+        val response = ResponseEntity.status(HttpStatus.CREATED)
+        if (result.replayed) response.header("Idempotent-Replayed", "true")
+        return response.body(result.rule)
+    }
 
     @GetMapping
     fun list(): List<AlertRule> = service.list()

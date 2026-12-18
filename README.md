@@ -24,6 +24,7 @@ each one adds one idea.
 - [x] Price watcher and alert checking
 - [x] Docker and CI
 - [x] Redis price cache
+- [x] Idempotency keys, so a retried request can't create a duplicate alert
 - [ ] Rate limiting
 - [ ] PostgreSQL storage, so several copies of the app share the same alerts
 - [ ] Load balancing with Nginx
@@ -61,6 +62,31 @@ it from CoinGecko and saves it, and any other copy reads it from Redis until it 
 
 Redis is only an optimisation. If it is down, the app logs a warning and asks CoinGecko
 directly, and the health check stays `UP`.
+
+## Safe retries with Idempotency-Key
+
+A phone on a bad connection sends "create alert", never hears back, and sends it again.
+Without protection that makes two alerts. Checkout APIs solve this with an idempotency
+key, and `POST /api/alerts` works the same way:
+
+```
+curl -X POST localhost:8080/api/alerts \
+  -H "Content-Type: application/json" -H "Idempotency-Key: 7c9e-new-alert-1" \
+  -d '{"coin":"bitcoin","direction":"ABOVE","targetPrice":100000}'
+```
+
+| Request | Result |
+| --- | --- |
+| First time with a key | The alert is created and the answer is saved for 24 hours. |
+| Same key, same request | The saved answer is returned, with an `Idempotent-Replayed: true` header. No second alert. |
+| Same key, different request | `422`, because that is almost certainly a bug in the client. |
+| Same key while the first request is still running | `409`. Try again in a moment. |
+| No key | Works as before. |
+| Key sent but Redis is down | `503`. The client asked for "once", and we can't promise that without Redis. |
+
+The keys live in Redis, so every copy of the app sees them. Creating the alert and saving
+the key are two separate steps, so a crash between them can still allow one duplicate. A
+database transaction in the PostgreSQL PR will close that gap.
 
 ## Continuous integration
 
