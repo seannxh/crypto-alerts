@@ -1,4 +1,4 @@
-﻿# Crypto Alerts
+# Crypto Alerts
 
 [![CI](https://github.com/seannxh/crypto-alerts/actions/workflows/ci.yml/badge.svg)](https://github.com/seannxh/crypto-alerts/actions/workflows/ci.yml)
 
@@ -46,7 +46,7 @@ each one adds one idea.
 
 - [ ] Load balancing with Nginx
 - [ ] Kubernetes manifests
-- [ ] Monitoring with metrics and dashboards (Prometheus and Grafana), so a broken price fetch gets noticed
+- [x] Monitoring with metrics (Prometheus), so a broken price fetch gets noticed. Grafana dashboards are still to do.
 - [ ] Secrets handling: keys for X and AI services stay out of the repository and are loaded from the environment or a secrets manager
 - [ ] A "not financial advice" disclaimer before this is ever offered to real users
 
@@ -154,6 +154,84 @@ The keys live in Redis, so every copy of the app sees them. Creating the alert a
 the key are two separate steps, so a crash between them can still allow one duplicate. A
 database transaction in the PostgreSQL PR will close that gap.
 
+## Monitoring
+
+The app exposes metrics for Prometheus at `GET /actuator/prometheus`. Unlike `/actuator/health`,
+this page is **not public**: it shows how the app is used. It needs HTTP Basic credentials, and
+the app refuses everybody until you set them.
+
+```
+export METRICS_USER=prometheus
+export METRICS_PASSWORD="$(openssl rand -hex 24)"   # keep it out of git
+./gradlew bootRun
+curl -u "$METRICS_USER:$METRICS_PASSWORD" localhost:8080/actuator/prometheus
+```
+
+- **No default.** The properties are `metrics.user` and `metrics.password`. If either is empty
+  the endpoint answers `401` to everyone, even to a request with guessed credentials.
+- **Its own security chain.** Prometheus cannot log in with a session cookie, so
+  `MetricsSecurityConfig` guards this one path with Basic auth. It is stateless (no session, no
+  cookie), and the password is kept only as a BCrypt hash and compared by Spring Security.
+  Everything else in the app is unchanged.
+- **Use HTTPS in production.** Basic auth sends the password with every scrape. Put the app
+  behind TLS, or scrape it over a private network. Keep the password under 72 bytes (BCrypt's limit).
+- **Docker Compose.** `compose.yaml` passes `METRICS_USER` and `METRICS_PASSWORD` from your shell
+  (or a `.env` file next to it) into the app. Without them the endpoint stays closed.
+
+Example `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: crypto-alerts
+    metrics_path: /actuator/prometheus
+    basic_auth:
+      username: prometheus
+      password_file: /etc/prometheus/crypto-alerts-password   # a file holding METRICS_PASSWORD
+    static_configs:
+      - targets: ["app:8080"]
+```
+
+**Metrics.** Besides the usual JVM and HTTP metrics:
+
+| Metric | What it tells you |
+| --- | --- |
+| `alerts_added_total{direction}` | Alerts created. (Not `created`: Prometheus reserves that ending.) |
+| `alerts_fired_total{direction}` | Alerts that crossed their price and were marked fired. |
+| `alerts_active` | Gauge: alerts still waiting for their price. |
+| `price_fetch_seconds_count`, `_sum`, `_max` | How many price fetches ran and how long they took. A fetch served only from the Redis cache is fast. |
+| `price_fetch_failures_total` | Price fetches that threw, for example CoinGecko down or rate limited. |
+| `price_cache_hits_total` | Coins found in the price cache. |
+| `price_cache_misses_total` | Coins that had to be fetched from CoinGecko. |
+| `logins_total{result}` | Login attempts, with `result` set to `success` or `failure`. |
+
+**Cardinality rule.** A tag may only have a small, fixed set of values, such as `ABOVE` or `BELOW`,
+`success` or `failure`. Never tag with a user id, an email or a coin id: a caller can make those
+up, and every new value creates a new time series that Prometheus keeps in memory. That is why
+nothing here is tagged per coin or per user.
+
+Example alert rules:
+
+```yaml
+groups:
+  - name: crypto-alerts
+    rules:
+      - alert: PriceFetchFailing
+        expr: rate(price_fetch_failures_total[5m]) > 0
+        for: 5m
+        annotations:
+          summary: Price fetches have been failing for 5 minutes, so alerts cannot fire.
+      - alert: NoPriceFetchAtAll
+        # The watcher only fetches while at least one alert is active, hence the first condition.
+        expr: alerts_active > 0 and increase(price_fetch_seconds_count[10m]) == 0
+        for: 10m
+        annotations:
+          summary: Alerts are waiting but the price watcher has not fetched anything for 10 minutes.
+      - alert: LoginFailuresSpiking
+        expr: sum(rate(logins_total{result="failure"}[5m])) > 1
+        for: 5m
+        annotations:
+          summary: More than one failed login per second for 5 minutes. Someone may be guessing passwords.
+```
 ## Continuous integration
 
 Every pull request and every push to `main` runs the GitHub Actions workflow in
