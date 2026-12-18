@@ -31,7 +31,7 @@ each one adds one idea.
 
 - [x] Rate limiting with a token bucket in Redis, including login and register
 - [x] PostgreSQL storage, so accounts and alerts survive restarts and several copies of the app share them
-- [ ] Make "create the alert" and "save the idempotency key" one database transaction, to close the small idempotency gap
+- [x] Idempotency keys saved in PostgreSQL in the same transaction as the alert, so a crash can never leave one without the other
 - [ ] Alert history: what fired, when, and at what price
 - [x] Phone notifications through Telegram (email and push could be added the same way)
 
@@ -83,7 +83,7 @@ This starts the app, Redis and PostgreSQL together. Compose refuses to start unt
 it from CoinGecko and saves it, and any other copy reads it from Redis until it expires.
 
 Redis is only an optimisation for prices. If it is down, the app logs a warning and asks CoinGecko
-directly. Login sessions and idempotency keys do need it, see below.
+directly. Login sessions do need it, see below.
 
 ## Login and accounts
 
@@ -242,16 +242,18 @@ Keys belong to one user, so two users can pick the same key without affecting ea
 
 | Request | Result |
 | --- | --- |
-| First time with a key | The alert is created and the answer is saved for 24 hours. |
+| First time with a key | The alert is created and the answer is saved for 24 hours (up to an hour more, the cleanup runs hourly). |
 | Same key, same request | The saved answer is returned, with an `Idempotent-Replayed: true` header. No second alert. |
 | Same key, different request | `422`, because that is almost certainly a bug in the client. |
-| Same key while the first request is still running | `409`. Try again in a moment. |
+| Same key while the first request is still running | It waits for the first to finish, then returns the same answer. |
 | No key | Works as before. |
-| Key sent but Redis is down | `503`. The client asked for "once", and we can't promise that without Redis. |
 
-The keys live in Redis, so every copy of the app sees them. Creating the alert and saving
-the key are two separate steps, so a crash between them can still allow one duplicate. Putting
-both in one database transaction would close that gap. That is the next step.
+The keys live in PostgreSQL, so every copy of the app sees them. Claiming the key, creating the
+alert and saving the answer are **one database transaction**. If anything fails, or the app
+crashes half way, all of it is undone. So there is never an alert without its key (which would
+allow a duplicate on retry), or a key without its alert (which would lose the alert). Two
+identical requests at the same moment take turns on the key's row, so exactly one alert is made.
+A failed request leaves nothing behind, so the client can simply retry.
 
 ## Database
 
