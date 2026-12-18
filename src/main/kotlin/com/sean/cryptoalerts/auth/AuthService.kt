@@ -11,7 +11,6 @@ import java.util.UUID
 class AuthService(
     private val users: UserRepository,
     private val passwordEncoder: PasswordEncoder,
-    private val tokens: TokenService,
     private val clock: Clock,
 ) {
 
@@ -34,7 +33,8 @@ class AuthService(
         return user
     }
 
-    fun login(email: String, password: String): AccessToken {
+    /** Returns the user if the email and password are right, and throws 401 if they are not. */
+    fun login(email: String, password: String): User {
         // No registered password can be this long, so don't spend time hashing it.
         if (tooLongForBcrypt(password)) throw WRONG_LOGIN
 
@@ -46,8 +46,10 @@ class AuthService(
 
         // One answer for both cases, so it doesn't say which part was wrong.
         if (user == null || !passwordMatches) throw WRONG_LOGIN
-        return tokens.issue(user.id)
+        return user
     }
+
+    fun findById(id: String): User? = users.findById(id)
 
     // BCrypt only reads the first 72 bytes. A character limit isn't enough, because one emoji is 4 bytes.
     private fun tooLongForBcrypt(password: String) = password.toByteArray().size > BCRYPT_MAX_BYTES
