@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
         TestProperties.NO_POLLING, TestProperties.MEMORY_SESSIONS,
-        TestProperties.NO_REDIS_SESSIONS, TestProperties.INSECURE_COOKIE,
+        TestProperties.NO_REDIS_SESSIONS, TestProperties.INSECURE_COOKIE, TestProperties.NO_RATE_LIMIT,
     ],
 )
 class RealHttpSessionFlowTest {
