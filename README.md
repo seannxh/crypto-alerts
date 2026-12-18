@@ -1,4 +1,4 @@
-﻿# Crypto Alerts
+# Crypto Alerts
 
 [![CI](https://github.com/seannxh/crypto-alerts/actions/workflows/ci.yml/badge.svg)](https://github.com/seannxh/crypto-alerts/actions/workflows/ci.yml)
 
@@ -32,7 +32,7 @@ each one adds one idea.
 - [ ] Rate limiting with a token bucket in Redis, including login and register
 - [ ] PostgreSQL storage, so several copies of the app share the same alerts and accounts. It also closes the small idempotency gap.
 - [ ] Alert history: what fired, when, and at what price
-- [ ] Real notifications to phones through Telegram, email or push. Alerts only reach the log today.
+- [x] Phone notifications through Telegram (email and push could be added the same way)
 
 **Product**
 
@@ -136,6 +136,51 @@ Known limits, planned for later PRs:
 - Accounts live in memory until the PostgreSQL PR.
 - The Compose file publishes the app on this machine only, and sets the cookie as not `Secure`
   for plain http. Don't expose that setup on a real network.
+
+## Phone notifications
+
+When an alert fires, the app writes it to the log and, if the user set a Telegram chat id, sends
+a plain text message such as `bitcoin is above 100000 (now 100500)` through a Telegram bot.
+
+**Set up the bot (once, by whoever runs the server)**
+
+1. In Telegram, message `@BotFather`, send `/newbot` and follow the questions.
+2. BotFather answers with a token. It is a secret: anyone who has it controls the bot.
+3. Start the app with the token in the `TELEGRAM_BOT_TOKEN` environment variable:
+   `TELEGRAM_BOT_TOKEN=... ./gradlew bootRun`. With Docker Compose, export the variable in your
+   shell (or put it in a `.env` file that git ignores) and `compose.yaml` passes it on.
+   There is no default. Without it Telegram is switched off, the log says so at startup, and
+   the endpoint below refuses to save a chat id.
+
+**Find your chat id (each user)**
+
+1. Open your bot in Telegram and send it any message. A bot can only write to people who
+   wrote to it first.
+2. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser. Look for
+   `"chat":{"id":123456789,...}`. That number is your chat id. (Or message a helper bot such as
+   `@userinfobot`, which tells you your id.) Only open that URL yourself: it contains the token.
+
+**Endpoints** (need a login, like everything under `/api`)
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /api/me/notifications` | Returns `{"telegramChatId": "123456789", "telegramEnabled": true}`. |
+| `PUT /api/me/notifications` | Body `{"telegramChatId": "123456789"}`. `null` or a missing field clears it. |
+
+The chat id is digits with an optional leading minus (groups), at most 15 digits, otherwise `400`.
+If the server has no bot token, setting a chat id gets `503` with an honest message.
+
+**Honest limits**
+
+- The user types the chat id by hand. Nothing checks that it is theirs, and nothing sends a
+  test message, so a wrong id sends alerts to the wrong chat. Linking by a one-time code
+  would fix this later.
+- Delivery is at most once. An alert is saved as fired before the message goes out, and a
+  failed send is logged and not retried.
+- The token is part of the Telegram URL, so the code never logs exception messages from that
+  call, only the HTTP status or a generic sentence. Settings live in memory until the PostgreSQL PR.
+- This was built and tested against a fake local server. It has not been tried with a real bot.
+
 ## Safe retries with Idempotency-Key
 
 A phone on a bad connection sends "create alert", never hears back, and sends it again.
