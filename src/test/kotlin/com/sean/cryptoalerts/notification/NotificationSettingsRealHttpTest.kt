@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
         TestProperties.NO_POLLING, TestProperties.MEMORY_SESSIONS,
-        TestProperties.NO_REDIS_SESSIONS, TestProperties.INSECURE_COOKIE,
+        TestProperties.NO_REDIS_SESSIONS, TestProperties.INSECURE_COOKIE, TestProperties.NO_RATE_LIMIT,
         "telegram.bot-token=fake-token-for-tests", "telegram.base-url=http://127.0.0.1:1",
     ],
 )
