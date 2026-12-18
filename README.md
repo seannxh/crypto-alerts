@@ -105,10 +105,20 @@ nobody can log in and logged-in requests fail.** The price cache is the opposite
 speeds things up, so the app carries on without it. The health check still reports `UP` when
 Redis is down, so Kubernetes doesn't restart healthy copies of the app.
 
-Known limits, planned for later PRs: no rate limiting on login yet, no email verification,
-accounts live in memory until the PostgreSQL PR, and registering reveals whether an email is
-already taken. A web app on a different site would also need CORS settings, which come with
-the web app.
+How the CSRF check works, and its limits: the `XSRF-TOKEN` cookie is a "double submit" secret. It
+isn't tied to the session, so login hands out a fresh one, which means a value planted in the
+browser beforehand doesn't survive into the logged-in session. A web app must read the cookie
+again after logging in and must be served from the same site as the API, for example behind one
+reverse proxy. A page on a different site can't read the cookie.
+
+Known limits, planned for later PRs:
+
+- No rate limiting on login yet.
+- No email verification, and registering reveals whether an email is already taken.
+- A session expires after 30 minutes of no use, with no absolute lifetime.
+- Accounts live in memory until the PostgreSQL PR.
+- The Compose file publishes the app on this machine only, and sets the cookie as not `Secure`
+  for plain http. Don't expose that setup on a real network.
 ## Safe retries with Idempotency-Key
 
 A phone on a bad connection sends "create alert", never hears back, and sends it again.
