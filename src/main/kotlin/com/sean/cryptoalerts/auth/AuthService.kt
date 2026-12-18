@@ -5,6 +5,7 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.web.server.ResponseStatusException
 import java.time.Clock
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @Service
@@ -25,7 +26,8 @@ class AuthService(
             id = UUID.randomUUID().toString(),
             email = normalise(email),
             passwordHash = hash(password),
-            createdAt = clock.instant(),
+            // The database keeps microseconds, so cut the time to match.
+            createdAt = clock.instant().truncatedTo(ChronoUnit.MICROS),
         )
         if (!users.saveIfAbsent(user)) {
             throw ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists.")

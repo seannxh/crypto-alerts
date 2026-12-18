@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service
 import org.springframework.web.server.ResponseStatusException
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @Service
@@ -17,10 +18,14 @@ class AlertService(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
+    // The database keeps microseconds, so cut the time to match. That way the alert we return
+    // is exactly the alert we stored, down to the last digit.
+    private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
+
     fun create(userId: String, coin: String, direction: Direction, targetPrice: BigDecimal): AlertRule {
         // Every active alert adds a coin to the price request. Without a cap, one account could
         // make up thousands of coins and break price checks for everyone.
-        if (repository.findByUserId(userId).count { it.status == AlertStatus.ACTIVE } >= MAX_ACTIVE_ALERTS_PER_USER) {
+        if (repository.countActiveByUserId(userId) >= MAX_ACTIVE_ALERTS_PER_USER) {
             throw ResponseStatusException(
                 HttpStatus.UNPROCESSABLE_CONTENT,
                 "You can have at most $MAX_ACTIVE_ALERTS_PER_USER active alerts. Delete one first.",
@@ -34,9 +39,9 @@ class AlertService(
             direction = direction,
             targetPrice = targetPrice,
             status = AlertStatus.ACTIVE,
-            createdAt = clock.instant(),
+            createdAt = now(),
         )
-        return repository.save(rule)
+        return repository.add(rule)
     }
 
     fun list(userId: String): List<AlertRule> = repository.findByUserId(userId)
@@ -60,7 +65,7 @@ class AlertService(
             .mapNotNull { rule ->
                 val price = prices[rule.coin]
                 if (price != null && rule.isCrossedBy(price)) {
-                    repository.markTriggered(rule.id, price, clock.instant())
+                    repository.markTriggered(rule.id, price, now())
                 } else {
                     null
                 }
