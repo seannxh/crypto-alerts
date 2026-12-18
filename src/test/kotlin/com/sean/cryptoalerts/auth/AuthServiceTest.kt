@@ -1,40 +1,20 @@
 package com.sean.cryptoalerts.auth
 
-import com.nimbusds.jose.jwk.source.ImmutableSecret
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm
-import org.springframework.security.oauth2.jwt.BadJwtException
-import org.springframework.security.oauth2.jwt.JwtValidators
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
-import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import org.springframework.web.server.ResponseStatusException
 import java.time.Clock
-import java.time.Instant
-import java.time.ZoneOffset
-import javax.crypto.spec.SecretKeySpec
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AuthServiceTest {
 
-    private val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "HmacSHA256")
     private val encoder = BCryptPasswordEncoder()
-    private val decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build().apply {
-        setJwtValidator(JwtValidators.createDefaultWithIssuer(TokenService.ISSUER))
-    }
-
-    private fun serviceWith(clock: Clock = Clock.systemUTC()) = AuthService(
-        users = InMemoryUserRepository(),
-        passwordEncoder = encoder,
-        tokens = TokenService(NimbusJwtEncoder(ImmutableSecret(key)), clock, ttlMinutes = 60),
-        clock = clock,
-    )
-
-    private val auth = serviceWith()
+    private val auth = AuthService(InMemoryUserRepository(), encoder, Clock.systemUTC())
 
     @Test
     fun `register stores a hash, never the password`() {
@@ -61,13 +41,12 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `login returns a token for the user with the right lifetime`() {
-        val user = auth.register("sean@example.com", "correct-horse-battery")
+    fun `login returns the user for the right email and password`() {
+        val registered = auth.register("sean@example.com", "correct-horse-battery")
 
-        val token = auth.login("Sean@example.com", "correct-horse-battery")
+        val loggedIn = auth.login("Sean@example.com", "correct-horse-battery")
 
-        assertEquals(user.id, decoder.decode(token.value).subject)
-        assertEquals(3600, token.expiresInSeconds)
+        assertEquals(registered.id, loggedIn.id)
     }
 
     @Test
@@ -107,24 +86,10 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `an expired token is rejected`() {
-        val longAgo = Clock.fixed(Instant.parse("2020-01-01T00:00:00Z"), ZoneOffset.UTC)
-        val oldAuth = serviceWith(longAgo)
-        oldAuth.register("sean@example.com", "correct-horse-battery")
+    fun `findById finds a registered user and nobody else`() {
+        val user = auth.register("sean@example.com", "correct-horse-battery")
 
-        val token = oldAuth.login("sean@example.com", "correct-horse-battery")
-
-        assertFailsWith<BadJwtException> { decoder.decode(token.value) }
-    }
-
-    @Test
-    fun `a token signed with a different secret is rejected`() {
-        auth.register("sean@example.com", "correct-horse-battery")
-        val token = auth.login("sean@example.com", "correct-horse-battery")
-        val otherDecoder = NimbusJwtDecoder
-            .withSecretKey(SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "HmacSHA256"))
-            .macAlgorithm(MacAlgorithm.HS256).build()
-
-        assertFailsWith<BadJwtException> { otherDecoder.decode(token.value) }
+        assertEquals("sean@example.com", auth.findById(user.id)?.email)
+        assertNull(auth.findById("no-such-id"))
     }
 }

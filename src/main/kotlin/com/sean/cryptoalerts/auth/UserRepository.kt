@@ -12,6 +12,8 @@ interface UserRepository {
     fun saveIfAbsent(user: User): Boolean
 
     fun findByEmail(email: String): User?
+
+    fun findById(id: String): User?
 }
 
 /** Keeps users in memory, so accounts are lost when the app restarts. */
@@ -30,4 +32,7 @@ class InMemoryUserRepository : UserRepository {
 
     @Synchronized
     override fun findByEmail(email: String): User? = usersByEmail[email]
+
+    @Synchronized
+    override fun findById(id: String): User? = usersByEmail.values.firstOrNull { it.id == id }
 }

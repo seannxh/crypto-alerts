@@ -1,85 +1,81 @@
 package com.sean.cryptoalerts.auth
 
-import com.nimbusds.jose.jwk.source.ImmutableSecret
-import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
+import jakarta.servlet.FilterChain
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.security.config.Customizer
+import org.springframework.http.HttpStatus
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
-import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.security.crypto.password.PasswordEncoder
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm
-import org.springframework.security.oauth2.jwt.JwtDecoder
-import org.springframework.security.oauth2.jwt.JwtEncoder
-import org.springframework.security.oauth2.jwt.JwtValidators
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
-import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import org.springframework.security.web.SecurityFilterChain
-import java.security.SecureRandom
-import javax.crypto.SecretKey
-import javax.crypto.spec.SecretKeySpec
+import org.springframework.security.web.authentication.HttpStatusEntryPoint
+import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository
+import org.springframework.security.web.context.SecurityContextRepository
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository
+import org.springframework.security.web.csrf.CsrfToken
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler
+import org.springframework.web.filter.OncePerRequestFilter
 
 @Configuration
 @EnableWebSecurity
 class SecurityConfig {
 
-    private val log = LoggerFactory.getLogger(javaClass)
+    /** Where the logged-in user is remembered: in the session, which Spring Session keeps in Redis. */
+    @Bean
+    fun securityContextRepository(): SecurityContextRepository = HttpSessionSecurityContextRepository()
 
     /**
-     * Everything needs a valid token except registering, logging in and the health check.
-     * Spring checks the token's signature and expiry before any controller runs.
+     * Everything needs a logged-in user except fetching the CSRF cookie, registering, logging in
+     * and the health check. The browser proves who it is with the session cookie, and Spring
+     * looks the session up before any controller runs.
      *
      * "/error" must stay open. Spring renders every error response, such as a 400 or 409, by
-     * forwarding to that path. If it needed a token, a caller who is not logged in would always
+     * forwarding to that path. If it needed a login, a caller who is not logged in would always
      * see 401 instead of the real error.
      */
     @Bean
-    fun securityFilterChain(http: HttpSecurity): SecurityFilterChain = http
-        // CSRF attacks rely on the browser sending a cookie automatically. We use no cookies,
-        // only a token the client adds itself, so there is nothing for CSRF to abuse.
-        .csrf { it.disable() }
-        .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
-        .authorizeHttpRequests {
-            it.requestMatchers("/api/auth/**", "/actuator/health", "/actuator/health/**", "/error").permitAll()
-                .anyRequest().authenticated()
+    fun securityFilterChain(http: HttpSecurity, contexts: SecurityContextRepository): SecurityFilterChain = http
+        .securityContext { it.securityContextRepository(contexts) }
+        // Browsers send the session cookie by themselves, so another website could make a logged-in
+        // user's browser send a request. CSRF protection stops that: every request that changes
+        // something must also carry a secret copied from the XSRF-TOKEN cookie into the
+        // X-XSRF-TOKEN header, which only our own pages can do.
+        .csrf {
+            it.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                .csrfTokenRequestHandler(CsrfTokenRequestAttributeHandler())
         }
-        .oauth2ResourceServer { it.jwt(Customizer.withDefaults()) }
+        .addFilterAfter(CsrfCookieFilter(), BasicAuthenticationFilter::class.java)
+        .authorizeHttpRequests {
+            it.requestMatchers(
+                "/api/auth/csrf", "/api/auth/register", "/api/auth/login",
+                "/actuator/health", "/actuator/health/**", "/error",
+            ).permitAll().anyRequest().authenticated()
+        }
+        // No login page to send people to. Just say 401.
+        .exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
+        // Logging out deletes the session, so the old cookie stops working at once.
+        .logout {
+            it.logoutUrl("/api/auth/logout").logoutSuccessHandler(HttpStatusReturningLogoutSuccessHandler())
+        }
         .build()
 
     @Bean
     fun passwordEncoder(): PasswordEncoder = BCryptPasswordEncoder()
+}
 
-    /**
-     * The secret that signs tokens. It comes from the JWT_SECRET environment variable and is
-     * never written in the code. If it is missing, a random one is made for this run only.
-     */
-    @Bean
-    fun jwtSecretKey(@Value("\${auth.jwt-secret:}") secret: String): SecretKey {
-        val bytes = if (secret.isBlank()) {
-            log.warn(
-                "JWT_SECRET is not set, so a random secret is being used. Everyone is logged out " +
-                    "when the app restarts, and a second copy of the app would reject this copy's tokens. " +
-                    "Set JWT_SECRET to at least 32 characters for anything beyond local use.",
-            )
-            ByteArray(32).also { SecureRandom().nextBytes(it) }
-        } else {
-            secret.toByteArray().also {
-                require(it.size >= 32) { "JWT_SECRET must be at least 32 characters long" }
-            }
-        }
-        return SecretKeySpec(bytes, "HmacSHA256")
+/**
+ * Spring creates the CSRF token only when something asks for it. This filter asks on every
+ * request, which makes Spring send the XSRF-TOKEN cookie, so a browser always has one to copy.
+ */
+class CsrfCookieFilter : OncePerRequestFilter() {
+
+    override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
+        (request.getAttribute(CsrfToken::class.java.name) as? CsrfToken)?.token
+        chain.doFilter(request, response)
     }
-
-    @Bean
-    fun jwtEncoder(key: SecretKey): JwtEncoder = NimbusJwtEncoder(ImmutableSecret(key))
-
-    @Bean
-    fun jwtDecoder(key: SecretKey): JwtDecoder =
-        NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build().apply {
-            // Besides the signature and expiry, only accept tokens that this app issued.
-            setJwtValidator(JwtValidators.createDefaultWithIssuer(TokenService.ISSUER))
-        }
 }

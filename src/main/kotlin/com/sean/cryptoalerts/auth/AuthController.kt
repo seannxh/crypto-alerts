@@ -1,15 +1,20 @@
 package com.sean.cryptoalerts.auth
 
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.server.ResponseStatusException
+import java.security.Principal
 
 // Fields are nullable so a missing one is reported by validation as a clear 400.
 data class RegisterRequest(
@@ -35,25 +40,48 @@ data class LoginRequest(
     val password: String?,
 )
 
-/** What we tell a new user about their account. It never includes the password hash. */
-data class RegisteredUser(val id: String, val email: String)
-
-data class LoginResponse(val accessToken: String, val tokenType: String, val expiresInSeconds: Long)
+/** What we tell a user about their account. It never includes the password hash. */
+data class AccountResponse(val id: String, val email: String)
 
 @RestController
 @RequestMapping("/api/auth")
-class AuthController(private val auth: AuthService) {
+class AuthController(
+    private val auth: AuthService,
+    private val loginSessions: LoginSessions,
+) {
+
+    /**
+     * Call this once before the first POST. The response carries the XSRF-TOKEN cookie
+     * (see SecurityConfig), whose value the client sends back in the X-XSRF-TOKEN header.
+     */
+    @GetMapping("/csrf")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun csrf() {
+    }
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    fun register(@Valid @RequestBody request: RegisterRequest): RegisteredUser {
+    fun register(@Valid @RequestBody request: RegisterRequest): AccountResponse {
         val user = auth.register(request.email!!, request.password!!)
-        return RegisteredUser(user.id, user.email)
+        return AccountResponse(user.id, user.email)
     }
 
+    /** Checks the password, then starts a session. The answer sets the SESSION cookie. */
     @PostMapping("/login")
-    fun login(@Valid @RequestBody request: LoginRequest): LoginResponse {
-        val token = auth.login(request.email!!, request.password!!)
-        return LoginResponse(token.value, "Bearer", token.expiresInSeconds)
+    fun login(
+        @Valid @RequestBody request: LoginRequest,
+        http: HttpServletRequest,
+        response: HttpServletResponse,
+    ): AccountResponse {
+        val user = auth.login(request.email!!, request.password!!)
+        loginSessions.start(user, http, response)
+        return AccountResponse(user.id, user.email)
+    }
+
+    /** Who is logged in right now. A web app calls this on load to find out. */
+    @GetMapping("/me")
+    fun me(user: Principal): AccountResponse {
+        val account = auth.findById(user.name) ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
+        return AccountResponse(account.id, account.email)
     }
 }
