@@ -1,11 +1,14 @@
 package com.sean.cryptoalerts.auth
 
 import com.jayway.jsonpath.JsonPath
+import com.sean.cryptoalerts.TestProperties
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.MediaType
+import org.springframework.mock.web.MockHttpSession
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
@@ -17,13 +20,16 @@ import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
 import java.util.UUID
+import kotlin.test.assertFalse
 
 /**
- * Starts the whole app, with the real security rules, and talks to it over HTTP-style requests.
- * This is the test that proves the pieces fit together: no token means no access,
- * and one user can never reach another user's alerts.
+ * Starts the whole app with the real security rules. This proves the pieces fit together:
+ * nobody gets in without logging in, and one user can never reach another user's alerts.
+ * Real cookies and real HTTP are covered by RealHttpSessionFlowTest.
  */
-@SpringBootTest(properties = ["alerts.polling.enabled=false"])
+@SpringBootTest(
+    properties = [TestProperties.NO_POLLING, TestProperties.MEMORY_SESSIONS, TestProperties.NO_REDIS_SESSIONS],
+)
 class SecurityIntegrationTest {
 
     @Autowired
@@ -36,24 +42,24 @@ class SecurityIntegrationTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply<DefaultMockMvcBuilder>(springSecurity()).build()
     }
 
-    private fun registerAndLogin(): String {
-        val email = "${UUID.randomUUID()}@example.com"
-        val credentials = """{"email":"$email","password":"correct-horse-battery"}"""
+    private val json = MediaType.APPLICATION_JSON
+    private val bitcoinAlert = """{"coin":"bitcoin","direction":"ABOVE","targetPrice":100000}"""
 
-        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(credentials))
+    private fun credentials(email: String) = """{"email":"$email","password":"correct-horse-battery"}"""
+
+    /** Registers a new user, logs in, and returns the session that now belongs to them. */
+    private fun registerAndLogin(): MockHttpSession {
+        val email = "${UUID.randomUUID()}@example.com"
+        mvc.perform(post("/api/auth/register").with(csrf()).contentType(json).content(credentials(email)))
             .andExpect(status().isCreated)
-        val login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+        val login = mvc.perform(post("/api/auth/login").with(csrf()).contentType(json).content(credentials(email)))
             .andExpect(status().isOk)
-            .andReturn().response.contentAsString
-        return JsonPath.read<String>(login, "$.accessToken")
+            .andReturn()
+        return login.request.getSession(false) as MockHttpSession
     }
 
-    private fun createAlert(token: String) =
-        mvc.perform(
-            post("/api/alerts").header("Authorization", "Bearer $token")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"coin":"bitcoin","direction":"ABOVE","targetPrice":100000}"""),
-        )
+    private fun createAlert(session: MockHttpSession) =
+        mvc.perform(post("/api/alerts").with(csrf()).session(session).contentType(json).content(bitcoinAlert))
 
     @Test
     fun `the health check is open to everyone`() {
@@ -61,43 +67,49 @@ class SecurityIntegrationTest {
     }
 
     @Test
-    fun `alerts need a token`() {
+    fun `alerts and prices need a login`() {
         mvc.perform(get("/api/alerts")).andExpect(status().isUnauthorized)
-        mvc.perform(
-            post("/api/alerts").contentType(MediaType.APPLICATION_JSON)
-                .content("""{"coin":"bitcoin","direction":"ABOVE","targetPrice":100000}"""),
-        ).andExpect(status().isUnauthorized)
         mvc.perform(get("/api/prices")).andExpect(status().isUnauthorized)
-    }
-
-    @Test
-    fun `a made-up token is refused`() {
-        mvc.perform(get("/api/alerts").header("Authorization", "Bearer not.a.real-token"))
+        mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized)
+        mvc.perform(post("/api/alerts").with(csrf()).contentType(json).content(bitcoinAlert))
             .andExpect(status().isUnauthorized)
     }
 
     @Test
+    fun `a request that changes something needs the CSRF token`() {
+        mvc.perform(post("/api/auth/register").contentType(json).content(credentials("a@example.com")))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
     fun `a logged-in user can create and list their alerts`() {
-        val token = registerAndLogin()
+        val session = registerAndLogin()
 
-        createAlert(token).andExpect(status().isCreated)
+        createAlert(session).andExpect(status().isCreated)
 
-        mvc.perform(get("/api/alerts").header("Authorization", "Bearer $token"))
+        mvc.perform(get("/api/alerts").session(session))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].coin").value("bitcoin"))
     }
 
     @Test
-    fun `the response never contains a password hash`() {
-        val email = "${UUID.randomUUID()}@example.com"
+    fun `me tells a logged-in user who they are`() {
+        val session = registerAndLogin()
 
+        mvc.perform(get("/api/auth/me").session(session))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.email").isNotEmpty)
+    }
+
+    @Test
+    fun `the response never contains a password hash`() {
         val body = mvc.perform(
-            post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"$email","password":"correct-horse-battery"}"""),
+            post("/api/auth/register").with(csrf()).contentType(json)
+                .content(credentials("${UUID.randomUUID()}@example.com")),
         ).andReturn().response.contentAsString
 
-        assert(!body.contains("passwordHash") && !body.contains("\$2")) { "Response leaked the hash: $body" }
+        assertFalse(body.contains("passwordHash") || body.contains("\$2"), "Response leaked the hash: $body")
     }
 
     @Test
@@ -106,28 +118,32 @@ class SecurityIntegrationTest {
         val bob = registerAndLogin()
         val aliceAlertId = JsonPath.read<String>(createAlert(alice).andReturn().response.contentAsString, "$.id")
 
-        mvc.perform(get("/api/alerts").header("Authorization", "Bearer $bob"))
-            .andExpect(jsonPath("$.length()").value(0))
-        mvc.perform(delete("/api/alerts/$aliceAlertId").header("Authorization", "Bearer $bob"))
-            .andExpect(status().isNotFound)
-        mvc.perform(get("/api/alerts").header("Authorization", "Bearer $alice"))
-            .andExpect(jsonPath("$.length()").value(1))
+        mvc.perform(get("/api/alerts").session(bob)).andExpect(jsonPath("$.length()").value(0))
+        mvc.perform(delete("/api/alerts/$aliceAlertId").with(csrf()).session(bob)).andExpect(status().isNotFound)
+        mvc.perform(get("/api/alerts").session(alice)).andExpect(jsonPath("$.length()").value(1))
+    }
+
+    @Test
+    fun `logging out ends the session straight away`() {
+        val session = registerAndLogin()
+        mvc.perform(get("/api/alerts").session(session)).andExpect(status().isOk)
+
+        mvc.perform(post("/api/auth/logout").with(csrf()).session(session)).andExpect(status().isOk)
+
+        mvc.perform(get("/api/alerts").session(session)).andExpect(status().isUnauthorized)
     }
 
     @Test
     fun `wrong password and unknown email both get 401`() {
         val email = "${UUID.randomUUID()}@example.com"
-        mvc.perform(
-            post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"$email","password":"correct-horse-battery"}"""),
-        )
+        mvc.perform(post("/api/auth/register").with(csrf()).contentType(json).content(credentials(email)))
 
         mvc.perform(
-            post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            post("/api/auth/login").with(csrf()).contentType(json)
                 .content("""{"email":"$email","password":"wrong-password"}"""),
         ).andExpect(status().isUnauthorized)
         mvc.perform(
-            post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            post("/api/auth/login").with(csrf()).contentType(json)
                 .content("""{"email":"nobody-${UUID.randomUUID()}@example.com","password":"wrong-password"}"""),
         ).andExpect(status().isUnauthorized)
     }
