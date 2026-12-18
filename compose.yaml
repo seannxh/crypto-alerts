@@ -13,8 +13,10 @@ services:
 
   app:
     build: .
+    # Local use only: reachable from this machine, not from the network. The session cookie below
+    # is not marked Secure by default here, so don't publish this setup on a real network.
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       # Inside Compose, Redis is reached by its service name, not localhost.
       SPRING_DATA_REDIS_HOST: redis

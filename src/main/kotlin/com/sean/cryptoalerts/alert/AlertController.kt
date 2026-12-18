@@ -36,7 +36,7 @@ data class CreateAlertRequest(
 
 /**
  * Every endpoint needs a logged-in user. The Principal is that user: its name is the
- * user id taken from the token, so a user can only ever reach their own alerts.
+ * user id stored in their session, so a user can only ever reach their own alerts.
  */
 @RestController
 @RequestMapping("/api/alerts")
