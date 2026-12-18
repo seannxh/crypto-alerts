@@ -29,7 +29,7 @@ each one adds one idea.
 
 **Next up**
 
-- [ ] Rate limiting with a token bucket in Redis, including login and register
+- [x] Rate limiting with a token bucket in Redis, including login and register
 - [ ] PostgreSQL storage, so several copies of the app share the same alerts and accounts. It also closes the small idempotency gap.
 - [ ] Alert history: what fired, when, and at what price
 - [ ] Real notifications to phones through Telegram, email or push. Alerts only reach the log today.
@@ -122,10 +122,52 @@ nobody can log in and logged-in requests fail.** The price cache is the opposite
 speeds things up, so the app carries on without it. The health check still reports `UP` when
 Redis is down, so Kubernetes doesn't restart healthy copies of the app.
 
-Known limits, planned for later PRs: no rate limiting on login yet, no email verification,
+Known limits, planned for later PRs: no email verification,
 accounts live in memory until the PostgreSQL PR, and registering reveals whether an email is
 already taken. A web app on a different site would also need CORS settings, which come with
 the web app.
+## Rate limiting
+
+Without a limit, anyone can try thousands of passwords a minute, or hammer the API until CoinGecko
+or Redis struggles. Every caller gets a **token bucket**: a bucket that holds up to `capacity`
+tokens and gets `refill-per-minute` tokens back every minute. Each request takes one token. A full
+bucket allows a burst, and after that the caller can only go as fast as the refill. An empty bucket
+means the request is refused.
+
+| Scope | Applies to | Keyed by | Default |
+| --- | --- | --- | --- |
+| `auth` | everything under `/api/auth` (csrf, register, login) | client IP | burst of 10, then 10 per minute |
+| `user` | everything under `/api/alerts`, and `/api/prices` | logged-in user id | burst of 60, then 60 per minute |
+
+Change them with `alerts.rate-limit.auth.*` and `alerts.rate-limit.user.*` in `application.properties`
+(`capacity` and `refill-per-minute`), or turn the whole thing off with `alerts.rate-limit.enabled=false`.
+The health check is never limited.
+
+When the bucket is empty the answer is `429 Too Many Requests` with a `Retry-After` header (whole
+seconds until a token is back) and a short JSON body. Every limited answer also carries
+`X-RateLimit-Limit` and `X-RateLimit-Remaining`.
+
+How it works:
+
+- **Atomic in Redis.** The buckets are Redis keys named `ratelimit:<scope>:<id>`. Reading the
+  bucket, adding the refill, taking a token and writing it back is one Lua script, which Redis runs
+  without interruption. Two copies of the app can't both see the same last token. The script uses
+  the time of the Redis server, so copies of the app with different clocks agree. Each key expires
+  once the bucket would be full again, so idle callers cost nothing.
+- **Where it runs.** A servlet filter that runs after Spring Security, so it can see who is logged
+  in. It still runs before the password is checked. A request Spring Security refuses first (a `401`,
+  or a `403` for a missing CSRF header) is not counted.
+- **If Redis is down, requests are let through** (and a warning is logged). Rate limiting is
+  protection, not a feature, so a broken Redis should not also take the API down. The price is that
+  during an outage password guessing is not slowed, until Redis is back.
+- **Limits per IP.** People behind the same network (an office, a school) share one `auth` bucket.
+
+**Behind a load balancer, this must be revisited.** The client IP is `request.remoteAddr`, the address
+that opened the connection. The `X-Forwarded-For` header is ignored on purpose, because anyone can
+send a fake one and get a new bucket for every request. But once Nginx or another balancer sits in
+front, `remoteAddr` is the balancer, so every user would share ONE `auth` bucket. When the balancer
+is added, trust `X-Forwarded-For` only for requests that come from the balancer's own address.
+
 ## Safe retries with Idempotency-Key
 
 A phone on a bad connection sends "create alert", never hears back, and sends it again.
