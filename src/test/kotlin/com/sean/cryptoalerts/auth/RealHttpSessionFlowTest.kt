@@ -1,5 +1,6 @@
-package com.sean.cryptoalerts.auth
+﻿package com.sean.cryptoalerts.auth
 
+import com.sean.cryptoalerts.UsesDatabase
 import com.sean.cryptoalerts.TestProperties
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Value
@@ -21,6 +22,7 @@ import kotlin.test.assertTrue
  * skip two things that matter: the step where Spring forwards errors to "/error" (which once
  * turned every error for a logged-out caller into a 401), and the cookies themselves.
  */
+@UsesDatabase
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [

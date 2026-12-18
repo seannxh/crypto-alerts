@@ -1,5 +1,6 @@
-package com.sean.cryptoalerts.auth
+﻿package com.sean.cryptoalerts.auth
 
+import com.sean.cryptoalerts.UsesDatabase
 import com.jayway.jsonpath.JsonPath
 import com.sean.cryptoalerts.TestProperties
 import org.junit.jupiter.api.BeforeEach
@@ -27,6 +28,7 @@ import kotlin.test.assertFalse
  * nobody gets in without logging in, and one user can never reach another user's alerts.
  * Real cookies and real HTTP are covered by RealHttpSessionFlowTest.
  */
+@UsesDatabase
 @SpringBootTest(
     properties = [
         TestProperties.NO_POLLING, TestProperties.MEMORY_SESSIONS, TestProperties.NO_REDIS_SESSIONS,
