@@ -2,12 +2,9 @@ package com.sean.cryptoalerts.price
 
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.ParameterizedTypeReference
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import java.math.BigDecimal
-import java.net.http.HttpClient
-import java.time.Duration
 
 /**
  * Reads prices from CoinGecko's free public API. No API key is needed.
@@ -18,15 +15,7 @@ class CoinGeckoPriceSource(
     @Value("\${alerts.coingecko.base-url}") baseUrl: String,
 ) : PriceSource {
 
-    // Timeouts matter: without them a slow API would hang the watcher forever.
-    private val client: RestClient = RestClient.builder()
-        .baseUrl(baseUrl)
-        .requestFactory(
-            JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build(),
-            ).apply { setReadTimeout(Duration.ofSeconds(5)) },
-        )
-        .build()
+    private val client: RestClient = coinGeckoClient(baseUrl)
 
     override fun fetchPrices(coins: Set<String>): Map<String, BigDecimal> {
         if (coins.isEmpty()) return emptyMap()

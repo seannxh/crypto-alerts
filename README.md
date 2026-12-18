@@ -101,7 +101,7 @@ browser holds only a random id in a cookie.
 | `POST /api/auth/login` | Checks the password and starts a session. The answer sets the `SESSION` cookie. |
 | `GET /api/auth/me` | Says who is logged in. A web app calls this on load. |
 | `POST /api/auth/logout` | Deletes the session, so the cookie stops working at once. |
-| everything under `/api/alerts` and `/api/prices` | Needs a logged-in session. |
+| everything under `/api/alerts`, `/api/prices` and `/api/coins` | Needs a logged-in session. |
 
 How it works:
 
@@ -320,6 +320,7 @@ same cookie jar, `-b jar.txt`):
 
 - `GET /api/alerts` for your alerts and their status
 - `GET /api/prices` for the latest prices the watcher saw
+- `GET /api/coins` for the coins to choose from: the 250 biggest by market value, as `id`, `symbol` and `name`. It is fetched from CoinGecko once an hour. If CoinGecko is down later, the old list is still served. Any other CoinGecko id can still be typed into an alert.
 
 Prices come from CoinGecko's free API, checked every 60 seconds. Change this with
 `alerts.polling.interval-ms`.
