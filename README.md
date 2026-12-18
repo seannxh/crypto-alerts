@@ -23,7 +23,7 @@ each one adds one idea.
 - [x] Alert rules REST API
 - [x] Price watcher and alert checking
 - [x] Docker and CI
-- [ ] Redis price cache
+- [x] Redis price cache
 - [ ] Rate limiting
 - [ ] PostgreSQL storage, so several copies of the app share the same alerts
 - [ ] Load balancing with Nginx
@@ -48,6 +48,19 @@ docker run -p 8080:8080 crypto-alerts
 
 The image is built in two stages: a full JDK builds the jar, then only the jar and a
 small JRE are copied into the final image, which runs as a non-root user.
+
+## Run it with Redis
+
+```
+docker compose up --build
+```
+
+This starts the app and Redis together. Prices are cached in Redis for 30 seconds
+(`alerts.price-cache.ttl-seconds`). The first copy of the app to need a price fetches
+it from CoinGecko and saves it, and any other copy reads it from Redis until it expires.
+
+Redis is only an optimisation. If it is down, the app logs a warning and asks CoinGecko
+directly, and the health check stays `UP`.
 
 ## Continuous integration
 

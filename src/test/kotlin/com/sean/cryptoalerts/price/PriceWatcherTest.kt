@@ -16,10 +16,9 @@ class PriceWatcherTest {
 
     private val notified = mutableListOf<AlertRule>()
     private val fetchedCoins = mutableListOf<Set<String>>()
-    private val cache = PriceCache()
     private val service = AlertService(InMemoryAlertRepository(), AlertNotifier { notified.add(it) }, Clock.systemUTC())
 
-    private fun watcherWith(source: PriceSource) = PriceWatcher(service, source, cache)
+    private fun watcherWith(source: PriceSource) = PriceWatcher(service, source)
 
     private fun fakePrices(vararg prices: Pair<String, String>) = PriceSource { coins ->
         fetchedCoins.add(coins)
@@ -51,15 +50,6 @@ class PriceWatcherTest {
         watcherWith(fakePrices()).poll()
 
         assertTrue(fetchedCoins.isEmpty())
-    }
-
-    @Test
-    fun `poll remembers the latest prices`() {
-        service.create("bitcoin", Direction.ABOVE, BigDecimal("100000"))
-
-        watcherWith(fakePrices("bitcoin" to "90000")).poll()
-
-        assertEquals(BigDecimal("90000"), cache.all()["bitcoin"])
     }
 
     @Test
