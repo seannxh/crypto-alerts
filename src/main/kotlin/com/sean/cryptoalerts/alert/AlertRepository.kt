@@ -12,9 +12,15 @@ import java.time.Instant
  */
 interface AlertRepository {
     fun save(rule: AlertRule): AlertRule
-    fun findAll(): List<AlertRule>
+
+    /** One user's alerts, oldest first. */
+    fun findByUserId(userId: String): List<AlertRule>
+
+    /** Every user's active alerts. Only the price checker uses this. */
     fun findActive(): List<AlertRule>
-    fun deleteById(id: String): Boolean
+
+    /** Deletes the alert only if it belongs to this user. */
+    fun deleteByIdAndUserId(id: String, userId: String): Boolean
 
     /**
      * Marks an ACTIVE rule as TRIGGERED and returns it.
@@ -40,13 +46,17 @@ class InMemoryAlertRepository : AlertRepository {
     }
 
     @Synchronized
-    override fun findAll(): List<AlertRule> = rules.values.toList()
+    override fun findByUserId(userId: String): List<AlertRule> = rules.values.filter { it.userId == userId }
 
     @Synchronized
     override fun findActive(): List<AlertRule> = rules.values.filter { it.status == AlertStatus.ACTIVE }
 
     @Synchronized
-    override fun deleteById(id: String): Boolean = rules.remove(id) != null
+    override fun deleteByIdAndUserId(id: String, userId: String): Boolean {
+        if (rules[id]?.userId != userId) return false
+        rules.remove(id)
+        return true
+    }
 
     @Synchronized
     override fun markTriggered(id: String, price: BigDecimal, at: Instant): AlertRule? {

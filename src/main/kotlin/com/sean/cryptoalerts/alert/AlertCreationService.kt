@@ -22,6 +22,8 @@ import java.util.HexFormat
  *  - Same key, different request: refuse with 422, because it is probably a bug.
  *  - Same key while the first request is still running: refuse with 409.
  *  - No key: create the alert as usual.
+ *
+ * Keys belong to one user. Two users who pick the same key never see each other's results.
  */
 @Service
 class AlertCreationService(
@@ -35,9 +37,15 @@ class AlertCreationService(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    fun create(idempotencyKey: String?, coin: String, direction: Direction, targetPrice: BigDecimal): Result {
+    fun create(
+        userId: String,
+        idempotencyKey: String?,
+        coin: String,
+        direction: Direction,
+        targetPrice: BigDecimal,
+    ): Result {
         if (idempotencyKey == null) {
-            return Result(alerts.create(coin, direction, targetPrice), replayed = false)
+            return Result(alerts.create(userId, coin, direction, targetPrice), replayed = false)
         }
 
         if (!VALID_KEY.matches(idempotencyKey)) {
@@ -47,10 +55,11 @@ class AlertCreationService(
             )
         }
 
+        val key = "$userId:$idempotencyKey"
         val fingerprint = fingerprintOf(coin, direction, targetPrice)
 
         val earlier = try {
-            store.claim(idempotencyKey, fingerprint)
+            store.claim(key, fingerprint)
         } catch (e: Exception) {
             log.warn("Could not check the idempotency key: {}", e.message)
             throw ResponseStatusException(
@@ -60,7 +69,7 @@ class AlertCreationService(
         }
         if (earlier != null) return replay(earlier, fingerprint)
 
-        return createAndRemember(idempotencyKey, fingerprint, coin, direction, targetPrice)
+        return createAndRemember(userId, key, fingerprint, coin, direction, targetPrice)
     }
 
     private fun replay(earlier: IdempotencyRecord, fingerprint: String): Result {
@@ -78,6 +87,7 @@ class AlertCreationService(
     }
 
     private fun createAndRemember(
+        userId: String,
         key: String,
         fingerprint: String,
         coin: String,
@@ -85,7 +95,7 @@ class AlertCreationService(
         targetPrice: BigDecimal,
     ): Result {
         val rule = try {
-            alerts.create(coin, direction, targetPrice)
+            alerts.create(userId, coin, direction, targetPrice)
         } catch (e: Exception) {
             // Nothing was created, so give the key back and let the client retry.
             runCatching { store.release(key) }

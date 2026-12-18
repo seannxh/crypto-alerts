@@ -3,8 +3,9 @@ package com.sean.cryptoalerts
 import org.junit.jupiter.api.Test
 import org.springframework.boot.test.context.SpringBootTest
 
-// Polling is switched off so the test never calls the real price API.
-@SpringBootTest(properties = ["alerts.polling.enabled=false"])
+@SpringBootTest(
+    properties = [TestProperties.NO_POLLING, TestProperties.MEMORY_SESSIONS, TestProperties.NO_REDIS_SESSIONS],
+)
 class CryptoAlertsApplicationTests {
 
     @Test

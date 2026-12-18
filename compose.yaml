@@ -13,12 +13,17 @@ services:
 
   app:
     build: .
+    # Local use only: reachable from this machine, not from the network. The session cookie below
+    # is not marked Secure by default here, so don't publish this setup on a real network.
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       # Inside Compose, Redis is reached by its service name, not localhost.
       SPRING_DATA_REDIS_HOST: redis
       ALERTS_POLLING_INTERVAL_MS: ${POLL_MS:-60000}
+      # The session cookie is only sent over HTTPS by default. Plain http on localhost needs this off.
+      # Set SESSION_COOKIE_SECURE=true wherever the app is served over HTTPS.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
     depends_on:
       redis:
         condition: service_healthy

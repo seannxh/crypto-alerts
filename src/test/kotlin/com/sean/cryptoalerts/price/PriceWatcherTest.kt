@@ -1,4 +1,4 @@
-package com.sean.cryptoalerts.price
+﻿package com.sean.cryptoalerts.price
 
 import com.sean.cryptoalerts.alert.AlertNotifier
 import com.sean.cryptoalerts.alert.AlertRule
@@ -14,6 +14,8 @@ import kotlin.test.assertTrue
 
 class PriceWatcherTest {
 
+    private val user = "user-1"
+
     private val notified = mutableListOf<AlertRule>()
     private val fetchedCoins = mutableListOf<Set<String>>()
     private val service = AlertService(InMemoryAlertRepository(), AlertNotifier { notified.add(it) }, Clock.systemUTC())
@@ -27,18 +29,18 @@ class PriceWatcherTest {
 
     @Test
     fun `poll fires a rule when the price crosses its target`() {
-        service.create("bitcoin", Direction.ABOVE, BigDecimal("100000"))
+        service.create(user, "bitcoin", Direction.ABOVE, BigDecimal("100000"))
 
         watcherWith(fakePrices("bitcoin" to "100500")).poll()
 
-        assertEquals(AlertStatus.TRIGGERED, service.list().single().status)
+        assertEquals(AlertStatus.TRIGGERED, service.list(user).single().status)
         assertEquals(1, notified.size)
     }
 
     @Test
     fun `poll only asks for coins that have active rules`() {
-        service.create("bitcoin", Direction.ABOVE, BigDecimal("100000"))
-        service.create("ethereum", Direction.BELOW, BigDecimal("2000"))
+        service.create(user, "bitcoin", Direction.ABOVE, BigDecimal("100000"))
+        service.create(user, "ethereum", Direction.BELOW, BigDecimal("2000"))
 
         watcherWith(fakePrices("bitcoin" to "90000", "ethereum" to "3000")).poll()
 
@@ -54,24 +56,24 @@ class PriceWatcherTest {
 
     @Test
     fun `a coin with no price does not stop other alerts from firing`() {
-        service.create("bitcoin", Direction.ABOVE, BigDecimal("1"))
-        service.create("notacoin", Direction.ABOVE, BigDecimal("1"))
+        service.create(user, "bitcoin", Direction.ABOVE, BigDecimal("1"))
+        service.create(user, "notacoin", Direction.ABOVE, BigDecimal("1"))
 
         watcherWith(fakePrices("bitcoin" to "100500")).poll()
 
-        val byCoin = service.list().associateBy { it.coin }
+        val byCoin = service.list(user).associateBy { it.coin }
         assertEquals(AlertStatus.TRIGGERED, byCoin.getValue("bitcoin").status)
         assertEquals(AlertStatus.ACTIVE, byCoin.getValue("notacoin").status)
     }
 
     @Test
     fun `poll survives a failing price source and leaves rules active`() {
-        service.create("bitcoin", Direction.ABOVE, BigDecimal("100000"))
+        service.create(user, "bitcoin", Direction.ABOVE, BigDecimal("100000"))
         val broken = PriceSource { error("CoinGecko is down") }
 
         watcherWith(broken).poll()
 
-        assertEquals(AlertStatus.ACTIVE, service.list().single().status)
+        assertEquals(AlertStatus.ACTIVE, service.list(user).single().status)
         assertTrue(notified.isEmpty())
     }
 }
