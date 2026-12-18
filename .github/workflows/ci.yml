@@ -36,6 +36,22 @@ jobs:
     name: Docker image
     runs-on: ubuntu-latest
     needs: test
+    # The app needs a database to start, so run a throwaway PostgreSQL next to it.
+    # This password only exists inside this CI run.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: cryptoalerts
+          POSTGRES_USER: cryptoalerts
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cryptoalerts -d cryptoalerts"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
 
@@ -44,7 +60,10 @@ jobs:
 
       - name: Start the container and check its health
         run: |
-          docker run -d --name app -p 8080:8080 crypto-alerts:ci
+          docker run -d --name app --network host \
+            -e DB_URL=jdbc:postgresql://localhost:5432/cryptoalerts \
+            -e DB_USER=cryptoalerts -e DB_PASSWORD=ci-only-password \
+            crypto-alerts:ci
           for i in $(seq 1 30); do
             if curl -fsS http://localhost:8080/actuator/health | grep -q '"status":"UP"'; then
               echo "App is healthy"

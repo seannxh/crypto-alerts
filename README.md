@@ -30,7 +30,8 @@ each one adds one idea.
 **Next up**
 
 - [x] Rate limiting with a token bucket in Redis, including login and register
-- [ ] PostgreSQL storage, so several copies of the app share the same alerts and accounts. It also closes the small idempotency gap.
+- [x] PostgreSQL storage, so accounts and alerts survive restarts and several copies of the app share them
+- [ ] Make "create the alert" and "save the idempotency key" one database transaction, to close the small idempotency gap
 - [ ] Alert history: what fired, when, and at what price
 - [x] Phone notifications through Telegram (email and push could be added the same way)
 
@@ -62,19 +63,22 @@ Requires Java 25. The Gradle wrapper downloads everything else.
 
 ```
 docker build -t crypto-alerts .
-docker run -p 8080:8080 crypto-alerts
+docker run -p 8080:8080 -e DB_URL=... -e DB_USER=... -e DB_PASSWORD=... crypto-alerts
 ```
+
+The app needs a PostgreSQL to start, so the easiest way to run everything is Docker Compose below.
 
 The image is built in two stages: a full JDK builds the jar, then only the jar and a
 small JRE are copied into the final image, which runs as a non-root user.
 
-## Run it with Redis
+## Run it with Redis and PostgreSQL
 
 ```
+cp .env.example .env     # then put a long random password after DB_PASSWORD=
 docker compose up --build
 ```
 
-This starts the app and Redis together. Prices are cached in Redis for 30 seconds
+This starts the app, Redis and PostgreSQL together. Compose refuses to start until `DB_PASSWORD` is set. Prices are cached in Redis for 30 seconds
 (`alerts.price-cache.ttl-seconds`). The first copy of the app to need a price fetches
 it from CoinGecko and saves it, and any other copy reads it from Redis until it expires.
 
@@ -132,7 +136,6 @@ Known limits, planned for later PRs:
 
 - No email verification, and registering reveals whether an email is already taken.
 - A session expires after 30 minutes of no use, with no absolute lifetime.
-- Accounts live in memory until the PostgreSQL PR.
 - The Compose file publishes the app on this machine only, and sets the cookie as not `Secure`
   for plain http. Don't expose that setup on a real network.
 
@@ -219,7 +222,7 @@ If the server has no bot token, setting a chat id gets `503` with an honest mess
 - Delivery is at most once. An alert is saved as fired before the message goes out, and a
   failed send is logged and not retried.
 - The token is part of the Telegram URL, so the code never logs exception messages from that
-  call, only the HTTP status or a generic sentence. Settings live in memory until the PostgreSQL PR.
+  call, only the HTTP status or a generic sentence. Notification settings still live in memory, so they are lost on restart.
 - This was built and tested against a fake local server. It has not been tried with a real bot.
 
 ## Safe retries with Idempotency-Key
@@ -247,8 +250,35 @@ Keys belong to one user, so two users can pick the same key without affecting ea
 | Key sent but Redis is down | `503`. The client asked for "once", and we can't promise that without Redis. |
 
 The keys live in Redis, so every copy of the app sees them. Creating the alert and saving
-the key are two separate steps, so a crash between them can still allow one duplicate. A
-database transaction in the PostgreSQL PR will close that gap.
+the key are two separate steps, so a crash between them can still allow one duplicate. Putting
+both in one database transaction would close that gap. That is the next step.
+
+## Database
+
+Accounts and alerts are stored in PostgreSQL. The tables are created by migrations in
+`src/main/resources/db/migration`, which [Flyway](https://flywaydb.org) applies at startup. A
+migration is never edited once released. A change to the tables is a new numbered file.
+
+The database enforces the rules that must never break, so a bug or a race in the app can't get
+around them: emails are unique, an alert always belongs to a user (deleting the user deletes
+their alerts), the target price is above zero, and an alert is either active, or triggered with
+a time. Two price checks firing the same alert, or two sign-ups with the same email, are decided
+by the database, and exactly one wins.
+
+| Setting | Meaning |
+|---|---|
+| `DB_URL` | Default `jdbc:postgresql://localhost:5432/cryptoalerts` |
+| `DB_USER` | Default `cryptoalerts` |
+| `DB_PASSWORD` | No default in any real deployment. Docker Compose requires it. |
+
+**Develop without Docker:** `./gradlew devDatabase` starts a real PostgreSQL on this machine that
+matches the defaults. Its data is kept in `.dev-db`, so accounts survive restarts. If port 5432
+is taken by another PostgreSQL, use `./gradlew devDatabase -PdbPort=5433` and start the app with
+`DB_URL=jdbc:postgresql://localhost:5433/cryptoalerts`. It has no password and listens on this
+machine only, so it is for development only.
+
+**Tests** run against a real PostgreSQL too, started inside the test run, with the real
+migrations. Tests of the services use a fast in-memory fake instead.
 
 ## Continuous integration
 
