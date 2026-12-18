@@ -1,5 +1,6 @@
-package com.sean.cryptoalerts.notification
+﻿package com.sean.cryptoalerts.notification
 
+import com.sean.cryptoalerts.UsesDatabase
 import com.sean.cryptoalerts.TestProperties
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Value
@@ -19,6 +20,7 @@ import kotlin.test.assertTrue
  * can prove that two users have separate settings. A fake bot token switches Telegram on; the
  * base URL points at a closed port, so nothing here ever reaches the real Telegram.
  */
+@UsesDatabase
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [

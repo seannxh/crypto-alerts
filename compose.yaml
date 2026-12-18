@@ -1,4 +1,5 @@
-# Runs the app together with Redis:  docker compose up --build
+# Runs the app with Redis and PostgreSQL:  docker compose up --build
+# Copy .env.example to .env first and set DB_PASSWORD.
 services:
   redis:
     image: redis:7-alpine
@@ -11,6 +12,25 @@ services:
       timeout: 3s
       retries: 5
 
+  postgres:
+    image: postgres:17-alpine
+    # Bound to this machine only, so the database is not reachable from the network.
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: cryptoalerts
+      POSTGRES_USER: cryptoalerts
+      # No default on purpose: compose refuses to start until you set one in .env.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in a .env file, see .env.example}
+    volumes:
+      # A named volume, so accounts and alerts survive `docker compose down`.
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cryptoalerts -d cryptoalerts"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   app:
     build: .
     # Local use only: reachable from this machine, not from the network. The session cookie below
@@ -20,6 +40,10 @@ services:
     environment:
       # Inside Compose, Redis is reached by its service name, not localhost.
       SPRING_DATA_REDIS_HOST: redis
+      # The same for the database.
+      DB_URL: jdbc:postgresql://postgres:5432/cryptoalerts
+      DB_USER: cryptoalerts
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in a .env file, see .env.example}
       ALERTS_POLLING_INTERVAL_MS: ${POLL_MS:-60000}
       # The session cookie is only sent over HTTPS by default. Plain http on localhost needs this off.
       # Set SESSION_COOKIE_SECURE=true wherever the app is served over HTTPS.
@@ -30,3 +54,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

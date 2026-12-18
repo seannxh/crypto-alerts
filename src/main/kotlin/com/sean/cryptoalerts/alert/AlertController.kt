@@ -2,6 +2,7 @@ package com.sean.cryptoalerts.alert
 
 import jakarta.validation.Valid
 import jakarta.validation.constraints.DecimalMin
+import jakarta.validation.constraints.Digits
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Pattern
 import org.springframework.http.HttpStatus
@@ -31,6 +32,8 @@ data class CreateAlertRequest(
 
     @field:NotNull(message = "targetPrice is required")
     @field:DecimalMin(value = "0", inclusive = false, message = "targetPrice must be greater than 0")
+    // The database column holds 20 digits before the point and 18 after it.
+    @field:Digits(integer = 20, fraction = 18, message = "targetPrice has too many digits")
     val targetPrice: BigDecimal?,
 )
 

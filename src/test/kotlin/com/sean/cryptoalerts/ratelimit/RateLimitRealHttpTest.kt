@@ -1,5 +1,6 @@
-package com.sean.cryptoalerts.ratelimit
+﻿package com.sean.cryptoalerts.ratelimit
 
+import com.sean.cryptoalerts.UsesDatabase
 import com.sean.cryptoalerts.TestProperties
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -24,6 +25,7 @@ import kotlin.test.assertTrue
  * replaces Redis, so no Redis is needed, but everything else (filter order, the login check, the
  * answer Spring sends) is real. The limits are small so the test is short.
  */
+@UsesDatabase
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [

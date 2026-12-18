@@ -115,7 +115,7 @@ class AlertCreationServiceTest {
     @Test
     fun `a failed creation gives the key back so the client can retry`() {
         val brokenRepository = object : AlertRepository by InMemoryAlertRepository() {
-            override fun save(rule: AlertRule): AlertRule = error("database is down")
+            override fun add(rule: AlertRule): AlertRule = error("database is down")
         }
         val broken = AlertCreationService(
             AlertService(brokenRepository, AlertNotifier { }, Clock.systemUTC()),
