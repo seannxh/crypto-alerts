@@ -1,4 +1,4 @@
-﻿package com.sean.cryptoalerts.notification
+package com.sean.cryptoalerts.notification
 
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Pattern

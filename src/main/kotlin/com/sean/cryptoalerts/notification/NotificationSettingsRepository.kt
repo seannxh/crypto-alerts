@@ -1,4 +1,4 @@
-﻿package com.sean.cryptoalerts.notification
+package com.sean.cryptoalerts.notification
 
 import org.springframework.stereotype.Repository
 import java.util.concurrent.ConcurrentHashMap

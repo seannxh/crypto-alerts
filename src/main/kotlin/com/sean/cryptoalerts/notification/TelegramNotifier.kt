@@ -1,4 +1,4 @@
-﻿package com.sean.cryptoalerts.notification
+package com.sean.cryptoalerts.notification
 
 import com.sean.cryptoalerts.alert.AlertNotifier
 import com.sean.cryptoalerts.alert.AlertRule

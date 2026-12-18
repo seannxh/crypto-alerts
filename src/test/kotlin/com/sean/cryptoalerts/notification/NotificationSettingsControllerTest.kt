@@ -1,4 +1,4 @@
-﻿package com.sean.cryptoalerts.notification
+package com.sean.cryptoalerts.notification
 
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType

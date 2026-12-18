@@ -1,4 +1,4 @@
-﻿package com.sean.cryptoalerts.notification
+package com.sean.cryptoalerts.notification
 
 import com.sean.cryptoalerts.TestProperties
 import org.junit.jupiter.api.Test
