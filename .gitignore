@@ -5,3 +5,5 @@ build/
 *.iml
 out/
 .env
+# The local development database (see the devDatabase Gradle task).
+.dev-db/
