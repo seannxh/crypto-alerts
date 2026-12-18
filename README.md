@@ -25,7 +25,7 @@ each one adds one idea.
 - [x] Docker and CI
 - [x] Redis price cache
 - [x] Idempotency keys, so a retried request can't create a duplicate alert
-- [x] Login and per-user alerts, using signed tokens
+- [x] Login with Redis sessions and cookies, and per-user alerts
 - [ ] Rate limiting
 - [ ] PostgreSQL storage, so several copies of the app share the same alerts
 - [ ] Load balancing with Nginx
@@ -61,42 +61,54 @@ This starts the app and Redis together. Prices are cached in Redis for 30 second
 (`alerts.price-cache.ttl-seconds`). The first copy of the app to need a price fetches
 it from CoinGecko and saves it, and any other copy reads it from Redis until it expires.
 
-Redis is only an optimisation. If it is down, the app logs a warning and asks CoinGecko
-directly, and the health check stays `UP`.
+Redis is only an optimisation for prices. If it is down, the app logs a warning and asks CoinGecko
+directly. Login sessions and idempotency keys do need it, see below.
 
 ## Login and accounts
 
+Login uses a server-side session, not a token. The server keeps the session in Redis, and the
+browser holds only a random id in a cookie.
+
 | Endpoint | What it does |
 | --- | --- |
+| `GET /api/auth/csrf` | Call this first. It sets the `XSRF-TOKEN` cookie (see below). |
 | `POST /api/auth/register` | Creates an account from an email and a password (8 to 64 characters). |
-| `POST /api/auth/login` | Checks the password and returns a signed token, valid for 60 minutes. |
-| everything under `/api/alerts` and `/api/prices` | Needs the header `Authorization: Bearer <token>`. |
+| `POST /api/auth/login` | Checks the password and starts a session. The answer sets the `SESSION` cookie. |
+| `GET /api/auth/me` | Says who is logged in. A web app calls this on load. |
+| `POST /api/auth/logout` | Deletes the session, so the cookie stops working at once. |
+| everything under `/api/alerts` and `/api/prices` | Needs a logged-in session. |
 
 How it works:
 
-- Passwords are stored only as BCrypt hashes. A wrong password and an unknown email get the
+- **The cookie.** `SESSION` is `HttpOnly` (page scripts can't read it, so an injected script
+  can't steal it), `SameSite=Lax` (other websites can't send it along with their own requests)
+  and `Secure` (only sent over HTTPS). For plain http on your own machine, set
+  `SESSION_COOKIE_SECURE=false`.
+- **CSRF protection.** Browsers send cookies by themselves, so another website could make a
+  logged-in user's browser send a request. Every request that changes something must also carry
+  the `X-XSRF-TOKEN` header, copied from the `XSRF-TOKEN` cookie. Only our own pages can do that.
+  A request without it gets `403`.
+- **Instant logout.** Logging out deletes the session from Redis, so a stolen cookie is useless
+  from that moment. This is the main benefit over signed tokens, which can't be taken back
+  before they expire.
+- **Session fixation.** Login always starts a brand new session id, so an id planted in the
+  browser beforehand opens nothing.
+- **Passwords** are stored only as BCrypt hashes. A wrong password and an unknown email get the
   same `401` answer, and the same amount of work, so neither the message nor the timing says
   which emails have accounts.
-- The token is a JWT signed with `JWT_SECRET` (HS256). The app checks its signature, expiry
-  and issuer on every request without looking anything up, so there are no sessions to store.
-  The cost is that a token can't be taken back before it expires.
-- Every alert belongs to the user who made it. Another user's alert looks exactly like one that
-  doesn't exist, so asking for it gets a `404`.
-- Each user can have at most 25 active alerts, because every one adds a coin to the price request.
+- **Ownership.** Every alert belongs to the user who made it. Another user's alert looks exactly
+  like one that doesn't exist, so asking for it gets a `404`. Each user can have at most 25
+  active alerts, because every one adds a coin to the price request.
 
-Set `JWT_SECRET` to at least 32 characters for anything beyond local use:
+The cost of sessions: every request looks the session up in Redis, and **while Redis is down
+nobody can log in and logged-in requests fail.** The price cache is the opposite: it only
+speeds things up, so the app carries on without it. The health check still reports `UP` when
+Redis is down, so Kubernetes doesn't restart healthy copies of the app.
 
-```
-JWT_SECRET=$(openssl rand -hex 32) docker compose up --build
-```
-
-If it is missing, the app makes a random secret for that run. Everyone is then logged out
-when it restarts, and a second copy of the app would reject the first copy's tokens.
-
-Known limits, planned for later PRs: no rate limiting on login yet, no refresh tokens or
-logout, no email verification, accounts live in memory until the PostgreSQL PR, and
-registering reveals whether an email is already taken.
-
+Known limits, planned for later PRs: no rate limiting on login yet, no email verification,
+accounts live in memory until the PostgreSQL PR, and registering reveals whether an email is
+already taken. A web app on a different site would also need CORS settings, which come with
+the web app.
 ## Safe retries with Idempotency-Key
 
 A phone on a bad connection sends "create alert", never hears back, and sends it again.
@@ -105,7 +117,7 @@ key, and `POST /api/alerts` works the same way:
 
 ```
 curl -X POST localhost:8080/api/alerts \
-  -H "Content-Type: application/json" -H "Authorization: Bearer <accessToken>" \
+  -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $XSRF" -b jar.txt \
   -H "Idempotency-Key: 7c9e-new-alert-1" \
   -d '{"coin":"bitcoin","direction":"ABOVE","targetPrice":100000}'
 ```
@@ -136,31 +148,32 @@ Every pull request and every push to `main` runs the GitHub Actions workflow in
 
 ## Try it
 
-With the app running, register, log in, and create an alert that fires as soon as
-bitcoin is above $1:
+With the app running (use `SESSION_COOKIE_SECURE=false` for plain http), register, log in, and
+create an alert that fires as soon as bitcoin is above $1. The cookie jar keeps the session, and
+every request that changes something sends back the CSRF token:
 
 ```
-curl -X POST localhost:8080/api/auth/register -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"correct-horse-battery"}'
+curl -s -c jar.txt localhost:8080/api/auth/csrf
+XSRF=$(awk '/XSRF-TOKEN/ {print $7}' jar.txt)
 
-curl -X POST localhost:8080/api/auth/login -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"correct-horse-battery"}'
-# copy the accessToken from the answer, then:
+curl -s -b jar.txt -c jar.txt -H "X-XSRF-TOKEN: $XSRF" -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"correct-horse-battery"}' localhost:8080/api/auth/register
 
-curl -X POST localhost:8080/api/alerts -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <accessToken>" \
-  -d '{"coin":"bitcoin","direction":"ABOVE","targetPrice":1}'
+curl -s -b jar.txt -c jar.txt -H "X-XSRF-TOKEN: $XSRF" -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"correct-horse-battery"}' localhost:8080/api/auth/login
+
+curl -s -b jar.txt -H "X-XSRF-TOKEN: $XSRF" -H "Content-Type: application/json" \
+  -d '{"coin":"bitcoin","direction":"ABOVE","targetPrice":1}' localhost:8080/api/alerts
 ```
 
-Within a minute the app logs `ALERT bitcoin is above 1 ...`. You can also look at
-(each needs the same `Authorization` header):
+Within a minute the app logs `ALERT bitcoin is above 1 ...`. You can also look at (with the
+same cookie jar, `-b jar.txt`):
 
 - `GET /api/alerts` for your alerts and their status
 - `GET /api/prices` for the latest prices the watcher saw
 
 Prices come from CoinGecko's free API, checked every 60 seconds. Change this with
 `alerts.polling.interval-ms`.
-
 ## Test it
 
 ```
