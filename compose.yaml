@@ -22,6 +22,9 @@ services:
       # The session cookie is only sent over HTTPS by default. Plain http on localhost needs this off.
       # Set SESSION_COOKIE_SECURE=true wherever the app is served over HTTPS.
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      # Telegram bot token, passed through from your shell or a .env file. No default on purpose:
+      # without it Telegram is switched off. Never write the real token in this file.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
     depends_on:
       redis:
         condition: service_healthy
