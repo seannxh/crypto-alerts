@@ -5,6 +5,7 @@ import org.springframework.http.MediaType
 import org.springframework.mock.web.MockHttpSession
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -19,7 +20,7 @@ import kotlin.test.assertNull
 class AuthControllerTest {
 
     private val auth = AuthService(InMemoryUserRepository(), BCryptPasswordEncoder(), Clock.systemUTC())
-    private val loginSessions = LoginSessions(HttpSessionSecurityContextRepository())
+    private val loginSessions = LoginSessions(HttpSessionSecurityContextRepository(), CookieCsrfTokenRepository())
     private val mvc = MockMvcBuilders.standaloneSetup(AuthController(auth, loginSessions)).build()
 
     private fun register(body: String) =

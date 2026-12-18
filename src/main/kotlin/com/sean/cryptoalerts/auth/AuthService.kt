@@ -36,7 +36,7 @@ class AuthService(
     /** Returns the user if the email and password are right, and throws 401 if they are not. */
     fun login(email: String, password: String): User {
         // No registered password can be this long, so don't spend time hashing it.
-        if (tooLongForBcrypt(password)) throw WRONG_LOGIN
+        if (tooLongForBcrypt(password)) throw wrongLogin()
 
         val user = users.findByEmail(normalise(email))
 
@@ -45,9 +45,12 @@ class AuthService(
         val passwordMatches = passwordEncoder.matches(password, user?.passwordHash ?: unknownUserHash)
 
         // One answer for both cases, so it doesn't say which part was wrong.
-        if (user == null || !passwordMatches) throw WRONG_LOGIN
+        if (user == null || !passwordMatches) throw wrongLogin()
         return user
     }
+
+    // A new exception each time, because an exception object carries its stack trace.
+    private fun wrongLogin() = ResponseStatusException(HttpStatus.UNAUTHORIZED, "Wrong email or password.")
 
     fun findById(id: String): User? = users.findById(id)
 
@@ -61,6 +64,5 @@ class AuthService(
 
     private companion object {
         const val BCRYPT_MAX_BYTES = 72
-        val WRONG_LOGIN = ResponseStatusException(HttpStatus.UNAUTHORIZED, "Wrong email or password.")
     }
 }
